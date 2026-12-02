@@ -1,11 +1,31 @@
+# Environment & secrets (NEVER commit)
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.*
+
+# Python virtual environments & caches
 .venv/
+venv/
+env/
 __pycache__/
 *.py[cod]
+*$py.class
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Project outputs & logs
 outputs/*
 !outputs/README.md
 *.log
 
-.env.*
-!.env.example
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
