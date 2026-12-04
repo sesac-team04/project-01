@@ -41,7 +41,10 @@
 - 작업 시작 전 Linear 이슈를 확인·생성하고, 커밋 메시지와 PR 본문(`Closes YIJ-<번호>`)에 이슈 ID를 포함해 상태(`Todo` -> `In Progress` -> `In Review` -> `Done`)를 추적·연동합니다.
 - 기본 라벨: `Feature`, `Improvement`, `Bug`, `docs`, `chore`, `backend`, `rag-agent`, `data-ml`, `frontend`.
 
-## 5. 파일 형식 및 AI 에이전트 작업 수칙
+## 5. 실행 환경, 공용 DB 및 AI 에이전트 통합 수칙
+- **가상환경 및 패키지 통일**: 모든 Python 실행·테스트는 프로젝트 루트 `.venv` 가상환경을 기준으로 하며, 전역 Python에 임의로 패키지를 설치하지 않습니다. 새 패키지 도입 시 팀원과 사전 협의 후 `requirements.txt`에 반영하고, 다른 팀원의 변경을 `dev`에서 받아온 뒤에는 `pip install -r requirements.txt`로 환경을 동기화합니다.
+- **공용 DB 스키마 보호**: 공용 PostgreSQL + `pgvector` DB(`DATABASE_URL`은 `.env`에서 로드)의 테이블·컬럼·인덱스를 팀 합의 없이 임의로 수정하거나 삭제(`DROP`/`ALTER`)하지 않습니다.
+- **모듈 경계 및 인터페이스 준수**: 담당 영역(입력 전처리 / DB·리뷰 분석 / 검색·RAG·Agent / API·UI) 간 입출력 규격은 Pydantic 모델 또는 명시적 타입 힌트로 정의하고, 다른 팀원 담당 모듈의 로직을 임의로 수정·재구현하지 않습니다.
 - [.editorconfig](.editorconfig) 및 [.gitattributes](.gitattributes) 규칙을 준수합니다. (UTF-8, 기본 `LF`, Python 4스페이스, YAML·JSON·Markdown 2스페이스, `.bat`/`.cmd`는 `CRLF` 및 순수 영문 ASCII)
 - 마크다운 파일 내부의 프로젝트 파일 링크는 절대 경로 대신 상대 경로(예: `[COLLABORATION.md](COLLABORATION.md)`)를 사용합니다.
 - 모든 AI 에이전트는 코드 변경 후 반드시 실제 실행 또는 테스트 결과를 근거로 보고하며, 확인하지 않은 동작을 성공으로 가정하지 않습니다.
