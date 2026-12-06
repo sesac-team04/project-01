@@ -15,8 +15,15 @@ class QueryPreprocessingTests(unittest.TestCase):
         self.assertEqual(result["expanded_keywords"], ["태국식 그린 카레", "그린 커리"])
 
     def test_excluded_menu_does_not_expand(self):
-        result = preprocess_query("냉면은 빼고 온면집", menu_names=("냉면", "온면"))
-        self.assertEqual(result["expanded_keywords"], ["온면"])
+        for query in ("냉면은 빼고 온면집", "냉면 대신 온면집"):
+            with self.subTest(query=query):
+                result = preprocess_query(query, menu_names=("냉면", "온면"))
+                self.assertEqual(result["expanded_keywords"], ["온면"])
+
+    def test_disliked_purpose_does_not_create_tag(self):
+        result = preprocess_query("혼자 먹기 싫어서 단체 모임 할 곳")
+        self.assertEqual(result["purpose_tags"], ["회식"])
+        self.assertNotIn("혼밥", result["expanded_keywords"])
 
     def test_custom_purpose_terms(self):
         result = preprocess_query(
@@ -47,6 +54,12 @@ class QueryPreprocessingTests(unittest.TestCase):
             ("750m 이내", [("distance_m", 750, "le")]),
             ("부담 없는 가격에 버스로 금방 갈 수 있는 곳", []),
             ("500~900m 이내", []),
+            ("1만2천원 이하", [("price_krw", 12000, "le")]),
+            ("2만 3천 500원 미만", [("price_krw", 23500, "lt")]),
+            ("3만 2500원 이하", [("price_krw", 32500, "le")]),
+            ("삼만 2천원 이하", []),
+            ("2만원 이상, 제외해줘", []),
+            ("학원에서 500m 이내, 그런 데는 빼줘", []),
         )
         for query, expected in cases:
             with self.subTest(query=query):
