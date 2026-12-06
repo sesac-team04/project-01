@@ -35,7 +35,7 @@ _MULTIPLIERS = {"만원": 10000, "천원": 1000, "원": 1,
                 "km": 1000, "킬로미터": 1000, "m": 1, "미터": 1}
 _RANGE_PREFIX = re.compile(r"[0-9원m터]\s*(?:[-~∼–—]|부터)\s*$")
 _SIGNED_PREFIX = re.compile(r"[+−-]\s*$")
-_INCOMPLETE_PRICE_PREFIX = re.compile(r"[0-9일이삼사오육칠팔구십백천]\s*만\s*$")
+_PRICE_FRAGMENT_PREFIX = re.compile(r"[0-9일이삼사오육칠팔구십백천만]\s*[십백천만억조]\s*$")
 _EXCLUDED_LIMIT = re.compile(
     r"\s*(?:[,，]\s*)?(?:(?:그런\s*(?:데|곳)|조건)\s*(?:는|은|을|를)?\s*)?"
     r"(?:제외|빼|말고|대신|피하고|싫)"
@@ -53,6 +53,8 @@ def extract_query_limits(query: str) -> list[QueryLimit]:
         prefix = normalized[:match.start()]
         if _RANGE_PREFIX.search(prefix) or _SIGNED_PREFIX.search(prefix):
             continue
+        if (unit is None or unit.endswith("원")) and _PRICE_FRAGMENT_PREFIX.search(prefix):
+            continue
         ten_thousands = match["ten_thousands"]
         if ten_thousands is not None:
             value = (Decimal(ten_thousands) * 10000
@@ -61,8 +63,6 @@ def extract_query_limits(query: str) -> list[QueryLimit]:
             unit = "원"
         else:
             unit = unit.replace(" ", "")
-            if unit.endswith("원") and _INCOMPLETE_PRICE_PREFIX.search(prefix):
-                continue
             if amount is None and (
                 unit != "만원" or (match.start() and normalized[match.start() - 1].isalnum())
             ):
