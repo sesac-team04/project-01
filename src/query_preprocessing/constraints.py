@@ -40,6 +40,29 @@ _EXCLUDED_LIMIT = re.compile(
     r"\s*(?:[,，]\s*)?(?:(?:그런\s*(?:데|곳)|조건)\s*(?:는|은|을|를)?\s*)?"
     r"(?:제외|빼|말고|대신|피하고|싫)"
 )
+_CAMPUS_ORIGINS = {"서대문캠퍼스", "청년취업사관학교서대문캠퍼스"}
+_DISTANCE_ORIGIN = re.compile(
+    r"(?<![0-9a-z가-힣])(?P<origin>서대문\s+캠퍼스|[a-z가-힣][0-9a-z가-힣·-]*)"
+    r"(?:에서(?:부터)?|으로부터|로부터|까지|\s*(?:기준(?:으로)?|반경))"
+    r"(?=\s|[0-9,.)]|$)"
+)
+_TRAILING_DISTANCE_ORIGIN = re.compile(r"^\s*\(\s*([^()]*)\)")
+
+
+def _uses_campus_origin(prefix: str, suffix: str) -> bool:
+    origins = list(_DISTANCE_ORIGIN.finditer(prefix))
+    # A parenthetical origin immediately after the bound applies to that bound.
+    trailing = _TRAILING_DISTANCE_ORIGIN.match(suffix)
+    if trailing:
+        origins.extend(_DISTANCE_ORIGIN.finditer(trailing[1].strip()))
+    if not origins:
+        return True
+    match = origins[-1]
+    if match["origin"] == "캠퍼스":
+        # A qualified name such as '홍대 캠퍼스' is not the bare campus reference.
+        before = match.string[:match.start()].rstrip()
+        return not before or before[-1] in ",;.!?"
+    return match["origin"].replace(" ", "") in _CAMPUS_ORIGINS
 
 
 def extract_query_limits(query: str) -> list[QueryLimit]:
@@ -71,6 +94,8 @@ def extract_query_limits(query: str) -> list[QueryLimit]:
             value *= _MULTIPLIERS[unit]
         kind = "price_krw" if unit.endswith("원") else "distance_m"
         if kind == "price_krw" and operator == "이내":
+            continue
+        if kind == "distance_m" and not _uses_campus_origin(prefix, normalized[match.end():]):
             continue
         limits.append(QueryLimit(kind, value, _OPERATORS[operator], match.group().strip()))
     return limits

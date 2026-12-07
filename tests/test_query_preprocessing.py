@@ -74,6 +74,33 @@ class QueryPreprocessingTests(unittest.TestCase):
                     expected,
                 )
 
+    def test_distance_limits_use_the_campus_as_the_only_origin(self):
+        for query in (
+            "750m 이내",
+            "캠퍼스에서 750m 이내",
+            "서대문캠퍼스에서 750m 이내",
+            "서대문 캠퍼스에서 750m 이내",
+            "청년취업사관학교 서대문캠퍼스 기준 0.75km 이내",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(
+                    [(limit.kind, limit.value) for limit in extract_query_limits(query)],
+                    [("distance_m", 750)],
+                )
+        for query in (
+            "홍대입구역에서 750m 이내",
+            "신촌역 기준 750m 이내",
+            "집으로부터 0.75km 이내",
+            "홍대입구역 반경 750m 이내",
+            "홍대 캠퍼스에서 750m 이내",
+            "750m 이내(홍대입구역 기준)",
+            "홍대입구역에서 250m 초과이고 750m 이내",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(extract_query_limits(query), [])
+        limits = extract_query_limits("홍대입구역에서 750m 이내, 1만원 이하")
+        self.assertEqual([(limit.kind, limit.value) for limit in limits], [("price_krw", 10000)])
+
 
 if __name__ == "__main__":
     unittest.main()
