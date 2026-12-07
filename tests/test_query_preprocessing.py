@@ -4,6 +4,7 @@ from decimal import Decimal
 import unittest
 
 from src.query_preprocessing import extract_excluded_menus, extract_query_limits, preprocess_query
+from src.query_preprocessing.candidate_filters import eligible_place_ids
 
 
 class QueryPreprocessingTests(unittest.TestCase):
@@ -131,6 +132,35 @@ class QueryPreprocessingTests(unittest.TestCase):
         self.assertEqual(
             preprocess_query(query),
             {"raw_query": query, "expanded_keywords": [], "purpose_tags": []},
+        )
+
+    def test_candidate_price_uses_the_requested_menu_and_distance_boundary(self):
+        distances = {"a": "750", "b": "750", "c": "751", "d": "750", "e": "750", "f": "750"}
+        menus = {
+            "a": [("우동", "9,000원")],
+            "b": [("우동", "10,000원"), ("밥", "8,000원")],
+            "c": [("우동", "9,000원")],
+            "d": [("우동", "25%8,000원10,000원")],
+            "e": [("우동", "7,000원"), ("우동", "10,000원")],
+            "f": [("우동", "9,500원")],
+            "g": [("우동", "9,000원")],
+        }
+        self.assertEqual(
+            eligible_place_ids(
+                menus, limits=extract_query_limits("우동 8천원 이상이고 9,500원 미만, 750m 이내"),
+                campus_distances=distances, menus_by_place=menus, requested_menus=("우동",)
+            ),
+            {"a"},
+        )
+
+    def test_explicit_store_exclusion_is_distinct_from_menu_exclusion(self):
+        menus = {"a": [("돈까스", "8,000원"), ("우동", "7,000원")], "b": [("우동", "8,000원")]}
+        options = {"limits": (), "campus_distances": {}, "menus_by_place": menus}
+        self.assertEqual(eligible_place_ids(menus, **options), {"a", "b"})
+        self.assertEqual(eligible_place_ids(menus, excluded_place_menus=("돈까스",), **options), {"b"})
+        self.assertEqual(
+            preprocess_query("돈까스를 파는 곳은 빼고 우동", menu_names=("돈까스", "우동"))["expanded_keywords"],
+            ["우동"],
         )
 
     def test_blank_query_is_rejected(self):

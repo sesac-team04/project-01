@@ -26,10 +26,11 @@ def mention_matches(query: str, term: str, suffixes: tuple[str, ...]) -> Iterato
     return re.finditer(pattern, query)
 
 
-def exclusion_follows(query: str, end: int) -> bool:
-    return _NEGATION.match(query, end) is not None
+def exclusion_end(query: str, end: int) -> int | None:
+    match = _NEGATION.match(query, end)
+    return match.end() if match else None
 
 
 def mentions(query: str, term: str, suffixes: tuple[str, ...]) -> bool:
-    return any(not exclusion_follows(query, match.end())
+    return any(exclusion_end(query, match.end()) is None
                for match in mention_matches(query, term, suffixes))
