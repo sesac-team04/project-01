@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections.abc import Iterator
 
 
 _WORD = r"[0-9a-z가-힣]"
@@ -19,7 +20,16 @@ def normalize(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
-def mentions(query: str, term: str, suffixes: tuple[str, ...]) -> bool:
+def mention_matches(query: str, term: str, suffixes: tuple[str, ...]) -> Iterator[re.Match[str]]:
     suffix = "|".join(map(re.escape, suffixes))
-    pattern = rf"(?<!{_WORD}){re.escape(term)}(?:{suffix})?(?!{_WORD})"
-    return any(not _NEGATION.match(query, match.end()) for match in re.finditer(pattern, query))
+    pattern = rf"(?<!{_WORD})(?P<term>{re.escape(term)})(?:{suffix})?(?!{_WORD})"
+    return re.finditer(pattern, query)
+
+
+def exclusion_follows(query: str, end: int) -> bool:
+    return _NEGATION.match(query, end) is not None
+
+
+def mentions(query: str, term: str, suffixes: tuple[str, ...]) -> bool:
+    return any(not exclusion_follows(query, match.end())
+               for match in mention_matches(query, term, suffixes))

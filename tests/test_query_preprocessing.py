@@ -3,7 +3,7 @@
 from decimal import Decimal
 import unittest
 
-from src.query_preprocessing import extract_query_limits, preprocess_query
+from src.query_preprocessing import extract_excluded_menus, extract_query_limits, preprocess_query
 
 
 class QueryPreprocessingTests(unittest.TestCase):
@@ -19,6 +19,71 @@ class QueryPreprocessingTests(unittest.TestCase):
             with self.subTest(query=query):
                 result = preprocess_query(query, menu_names=("냉면", "온면"))
                 self.assertEqual(result["expanded_keywords"], ["온면"])
+
+    def test_exclusion_applies_to_a_list_of_menu_mentions(self):
+        menus = ("냉면", "돈까스", "온면", "우동")
+        for query in (
+            "냉면과 돈까스 말고 온면집",
+            "냉면, 돈까스, 우동은 빼고 온면",
+            "냉면이랑 돈까스 대신 온면",
+        ):
+            with self.subTest(query=query):
+                result = preprocess_query(query, menu_names=menus)
+                self.assertEqual(result["raw_query"], query)
+                self.assertEqual(result["expanded_keywords"], ["온면"])
+        result = preprocess_query("냉면은 먹고 싶고, 돈까스 말고 온면도 좋아요", menu_names=menus)
+        self.assertEqual(result["expanded_keywords"], ["냉면", "온면"])
+
+    def test_catalog_variant_expands_only_when_configured(self):
+        menus = ("칼국수", "얼큰칼국수", "얼큰칼국수세트", "면추가(칼국수/샤브사리)", "야채죽")
+        self.assertEqual(
+            preprocess_query("칼국수 먹을 곳", menu_names=menus)["expanded_keywords"],
+            ["칼국수"],
+        )
+        aliases = {"얼큰칼국수": ("칼국수",)}
+        self.assertEqual(
+            preprocess_query("칼국수 먹을 곳", menu_names=menus, menu_aliases=aliases)["expanded_keywords"],
+            ["칼국수", "얼큰칼국수"],
+        )
+        self.assertEqual(
+            preprocess_query("칼국수 말고 야채죽", menu_names=menus, menu_aliases=aliases)["expanded_keywords"],
+            ["야채죽"],
+        )
+
+    def test_extract_excluded_menus_returns_catalog_names(self):
+        options = {"menu_names": ("냉면", "돈가스", "우동"), "menu_aliases": {"돈가스": ("돈까스",)}}
+        self.assertEqual(extract_excluded_menus("냉면과 돈까스 말고 우동집", **options), ["냉면", "돈가스"])
+        self.assertEqual(extract_excluded_menus("냉면 빼고 우동", **options), ["냉면"])
+        self.assertEqual(extract_excluded_menus("우동 먹을 곳", **options), [])
+        self.assertEqual(extract_excluded_menus("등록되지 않은 메뉴는 빼고 우동", **options), [])
+        self.assertEqual(
+            extract_excluded_menus("돈까스 말고 우동, 아니 돈가스도 먹을래", **options), []
+        )
+
+    def test_menu_groups_expand_only_from_standalone_parent_to_registered_members(self):
+        options = {
+            "menu_names": ("연어 초밥", "광어초밥", "우동"),
+            "menu_groups": {"초밥": ("연어 초밥", "광어초밥", "참치초밥")},
+        }
+        for query, expected in (
+            ("초밥 먹을 곳", ["연어 초밥", "광어초밥"]),
+            ("연어 초밥 먹을 곳", ["연어 초밥"]),
+            ("광어초밥집", ["광어초밥"]),
+            ("연어 초밥 말고 초밥", ["광어초밥"]),
+            ("초밥 빼고 우동", ["우동"]),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(preprocess_query(query, **options)["expanded_keywords"], expected)
+        self.assertEqual(extract_excluded_menus("초밥 빼고 우동", **options), ["연어 초밥", "광어초밥"])
+        self.assertEqual(extract_excluded_menus("연어 초밥 빼고 우동", **options), ["연어 초밥"])
+        self.assertEqual(
+            preprocess_query(
+                "봉골레 파스타 먹을 곳",
+                menu_names=("봉골레", "봉골레 파스타", "토마토 파스타"),
+                menu_groups={"파스타": ("봉골레 파스타", "토마토 파스타")},
+            )["expanded_keywords"],
+            ["봉골레 파스타"],
+        )
 
     def test_disliked_purpose_does_not_create_tag(self):
         result = preprocess_query("혼자 먹기 싫어서 단체 모임 할 곳")
