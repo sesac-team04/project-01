@@ -188,8 +188,47 @@ class RawPlaceMaster(BaseModel):
     dong: str | None = None
     lat: float | None = None
     lon: float | None = None
+    distance_m: int | None = None
+    kakao_place_id: str | None = None
     is_active: bool = True
     cluster_label: str | None = None
+
+    @classmethod
+    def from_restaurants_csv_row(cls, row: dict[str, object]) -> "RawPlaceMaster":
+        """Map outputs/data/restaurants.csv row into RawPlaceMaster."""
+        road_addr = str(row.get("road_address") or "").strip()
+        lot_addr = str(row.get("lot_address") or "").strip()
+        address = road_addr or lot_addr or None
+
+        dong: str | None = None
+        if lot_addr:
+            for token in lot_addr.split():
+                if token.endswith(("동", "가", "로")):
+                    dong = token
+                    break
+
+        def _to_float(val: object) -> float | None:
+            s = str(val or "").strip()
+            return float(s) if s else None
+
+        def _to_int(val: object) -> int | None:
+            s = str(val or "").strip()
+            return int(float(s)) if s else None
+
+        cat_raw = str(row.get("category_name") or row.get("category") or "").strip() or None
+        kakao_id = str(row.get("kakao_place_id") or "").strip() or None
+
+        return cls(
+            place_id=str(row["place_id"]).strip(),
+            place_name=str(row["place_name"]).strip(),
+            category=cat_raw,
+            address=address,
+            dong=dong,
+            lat=_to_float(row.get("latitude") or row.get("lat")),
+            lon=_to_float(row.get("longitude") or row.get("lon")),
+            distance_m=_to_int(row.get("distance_m")),
+            kakao_place_id=kakao_id,
+        )
 
 
 class RawMenuRow(BaseModel):
@@ -287,6 +326,12 @@ class MenuAggregationResult(BaseModel):
         ]
         normal_items = [item for item in valid_items if not item.is_price_outlier]
         rep_items = (normal_items or valid_items)[:max_representative]
+        rep_prices = [
+            item.price_int
+            for item in rep_items
+            if not item.is_price_outlier and item.price_int is not None
+        ]
+        median_source = rep_prices or normal_prices
 
         return cls(
             place_id=place_id,
@@ -295,7 +340,7 @@ class MenuAggregationResult(BaseModel):
             dropped_review_event_count=dropped_review_events,
             outlier_price_count=outlier_count,
             min_price=min(normal_prices) if normal_prices else None,
-            median_price=int(median(normal_prices)) if normal_prices else None,
+            median_price=int(median(median_source)) if median_source else None,
             max_price=max(normal_prices) if normal_prices else None,
             representative_menus=rep_items,
             valid_menu_names=[item.menu_name for item in valid_items],
