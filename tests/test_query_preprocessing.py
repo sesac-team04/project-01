@@ -1,10 +1,14 @@
 """Regression cases that do not need a restaurant database."""
 
 from decimal import Decimal
+from types import SimpleNamespace
 import unittest
 
-from src.query_preprocessing import extract_excluded_menus, extract_query_limits, preprocess_query
+from src.query_preprocessing import ReviewConditionAssessment, extract_excluded_menus, extract_query_limits, preprocess_query
 from src.query_preprocessing.candidate_filters import eligible_place_ids
+from src.query_preprocessing.constraints import inspect_query_limits
+from src.query_preprocessing.menus import analyze_menu_query
+from src.query_preprocessing.search_adapter import _menu_conditions, _review_assessments
 
 
 class QueryPreprocessingTests(unittest.TestCase):
@@ -27,6 +31,7 @@ class QueryPreprocessingTests(unittest.TestCase):
             "냉면과 돈까스 말고 온면집",
             "냉면, 돈까스, 우동은 빼고 온면",
             "냉면이랑 돈까스 대신 온면",
+            "냉면 또는 돈까스 말고 온면",
         ):
             with self.subTest(query=query):
                 result = preprocess_query(query, menu_names=menus)
@@ -98,11 +103,23 @@ class QueryPreprocessingTests(unittest.TestCase):
                 self.assertEqual(result["purpose_tags"], ["회식"])
                 self.assertEqual(result["expanded_keywords"], ["회식", "단체 모임", "단체석"])
         direct = preprocess_query("룸 있는 곳")
-        self.assertEqual(direct["purpose_tags"], ["회식"])
+        self.assertEqual(direct["purpose_tags"], [])
         self.assertIn("룸", direct["expanded_keywords"])
         self.assertEqual(preprocess_query("라거룸 가고 싶어요")["expanded_keywords"], [])
         custom = preprocess_query("단체 모임 할 곳", purpose_terms={"회식": ("단체 모임", "룸")})
         self.assertIn("룸", custom["expanded_keywords"])
+
+    def test_excluded_purpose_terms_do_not_reappear_in_expansion(self):
+        self.assertEqual(preprocess_query("단체석 말고 룸이 있는 곳")["expanded_keywords"], ["룸"])
+        result = preprocess_query("단체석은 필요 없어, 단체 모임 할 곳")
+        self.assertEqual(result["purpose_tags"], ["회식"])
+        self.assertNotIn("단체석", result["expanded_keywords"])
+        self.assertEqual(preprocess_query("가성비 좋은 곳")["purpose_tags"], [])
+        self.assertEqual(preprocess_query("단체석 있는 곳")["purpose_tags"], [])
+        self.assertEqual(
+            preprocess_query("김밥은 먹고 싶지 않아, 우동 먹을래", menu_names=("김밥", "우동"))["expanded_keywords"],
+            ["우동"],
+        )
 
     def test_custom_purpose_terms(self):
         result = preprocess_query(
@@ -163,6 +180,47 @@ class QueryPreprocessingTests(unittest.TestCase):
             ["우동"],
         )
 
+    def test_general_price_and_independent_menu_price_bounds(self):
+        menus = {
+            "a": [("칼국수", "10,000원"), ("만두", "5,000원")],
+            "b": [("칼국수", "8,000원"), ("만두", "7,000원"), ("밥", "3,000원")],
+            "c": [("만두", "가격 변동")],
+            "d": [("밥", "8,000원")],
+        }
+        for query, expected in (
+            ("만원 이내인 식당", {"a", "b", "d"}),
+            ("칼국수는 1만원 이하, 만두는 5천원 이하인 곳", {"a"}),
+            ("칼국수와 만두를 파는 식당", {"a", "b"}),
+            ("5천원~1만원인 식당", {"a", "b", "d"}),
+        ):
+            with self.subTest(query=query):
+                located, issues = inspect_query_limits(query)
+                menu = analyze_menu_query(query, ("칼국수", "만두", "밥"), None)
+                conditions, scope_issues = _menu_conditions(menu, located, query)
+                self.assertEqual(issues + scope_issues, [])
+                self.assertEqual(
+                    eligible_place_ids(menus, limits=(), campus_distances={}, menus_by_place=menus,
+                                       menu_conditions=conditions),
+                    expected,
+                )
+
+    def test_unsupported_numeric_conditions_are_distinct_from_no_conditions(self):
+        for query in ("신촌역에서 500m 이내인 곳", "9500원", "걸어서 10분 이내"):
+            with self.subTest(query=query):
+                located, issues = inspect_query_limits(query)
+                self.assertEqual(located, [])
+                self.assertTrue(issues)
+        self.assertEqual(inspect_query_limits("가족 식사할 곳"), ([], []))
+
+    def test_review_condition_requires_a_returned_evidence_key(self):
+        candidate = SimpleNamespace(evidence_reviews=[SimpleNamespace(review_key="r1")])
+        self.assertEqual(_review_assessments(candidate, ("아기 의자",), None)["아기 의자"].status, "확인 불가")
+        missing = lambda *_: ReviewConditionAssessment("충족", ("unrelated",))
+        self.assertEqual(_review_assessments(candidate, ("아기 의자",), missing)["아기 의자"].status, "확인 불가")
+        provided = lambda *_: ReviewConditionAssessment("미충족", ("r1",))
+        self.assertEqual(_review_assessments(candidate, ("아기 의자",), provided)["아기 의자"],
+                         ReviewConditionAssessment("미충족", ("r1",)))
+
     def test_blank_query_is_rejected(self):
         with self.assertRaises(ValueError):
             preprocess_query(" \t ")
@@ -179,6 +237,10 @@ class QueryPreprocessingTests(unittest.TestCase):
             ("부담 없는 가격에 버스로 금방 갈 수 있는 곳", []),
             ("500~900m 이내", []),
             ("1만2천원 이하", [("price_krw", 12000, "le")]),
+            ("만원 이내", [("price_krw", 10000, "le")]),
+            ("오천원 이하", [("price_krw", 5000, "le")]),
+            ("5천원~1만원인 식당", [("price_krw", 5000, "ge"), ("price_krw", 10000, "le")]),
+            ("5천원~1만원 미만", [("price_krw", 5000, "ge"), ("price_krw", 10000, "lt")]),
             ("2만 3천 500원 미만", [("price_krw", 23500, "lt")]),
             ("3만 2500원 이하", [("price_krw", 32500, "le")]),
             ("삼만 2천원 이하", []),

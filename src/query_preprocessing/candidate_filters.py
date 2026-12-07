@@ -1,6 +1,7 @@
 """Check explicit numeric conditions against the local CSV candidate facts."""
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from operator import ge, gt, le, lt
 import re
@@ -10,6 +11,12 @@ from .matching import normalize
 
 _OPERATORS = {"ge": ge, "gt": gt, "le": le, "lt": lt}
 _SINGLE_PRICE = re.compile(r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)\s*원?")
+
+
+@dataclass(frozen=True)
+class MenuCondition:
+    names: frozenset[str] = frozenset()
+    price_limits: tuple[QueryLimit, ...] = ()
 
 
 def _distance(raw: str | None) -> Decimal | None:
@@ -37,23 +44,30 @@ def eligible_place_ids(
     menus_by_place: Mapping[str, Iterable[tuple[str, str | None]]],
     requested_menus: Iterable[str] = (),
     excluded_place_menus: Iterable[str] = (),
+    menu_conditions: Iterable[MenuCondition] = (),
 ) -> set[str]:
     """Apply all distance bounds and check all price bounds against one menu row."""
     limits = tuple(limits)
     distance_limits = tuple(bound for bound in limits if bound.kind == "distance_m")
     price_limits = tuple(bound for bound in limits if bound.kind == "price_krw")
     names = {normalize(name) for name in requested_menus}
+    conditions = list(menu_conditions)
+    if price_limits or names:
+        conditions.append(MenuCondition(frozenset(names), price_limits))
     forbidden = {normalize(name) for name in excluded_place_menus}
     eligible = set()
     for place_id in place_ids:
         if distance_limits and not _within(_distance(campus_distances.get(place_id)), distance_limits):
             continue
-        if price_limits or forbidden:
+        if conditions or forbidden:
             rows = [(normalize(name), raw) for name, raw in menus_by_place.get(place_id, ())]
             if forbidden and (not rows or any(name in forbidden for name, _ in rows)):
                 continue
-            if price_limits and not any(
-                name in names and _within(_price(raw), price_limits) for name, raw in rows
+            if not all(
+                any((not condition.names or name in condition.names) and
+                    (not condition.price_limits or _within(_price(raw), condition.price_limits))
+                    for name, raw in rows)
+                for condition in conditions
             ):
                 continue
         eligible.add(place_id)

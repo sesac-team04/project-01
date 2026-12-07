@@ -7,7 +7,7 @@ import re
 from .matching import PARTICLES, exclusion_end, mention_matches, normalize
 
 _MENU_SUFFIXES = ("집", "전문점", *(f"집{particle}" for particle in PARTICLES), *PARTICLES)
-_LIST_SEPARATOR = re.compile(r"\s*(?:[,·/]|과|와|하고|이랑|랑|그리고)\s*")
+_LIST_SEPARATOR = re.compile(r"\s*(?:[,·/]|과|와|하고|이랑|랑|그리고|또는|혹은|이나|나)\s*")
 _PLACE_EXCLUSION = re.compile(
     r"\s*(?:파는|판매하는|판매 중인|취급하는)\s*(?:곳|매장|식당)(?:은|는|을|를)?"
     r"\s*(?:빼고|빼줘|말고|제외(?:하고|해\s*줘)?)(?![a-z가-힣])"
@@ -22,6 +22,21 @@ class MenuMatches:
     store_excluded: set[str]
     included_spans: list[tuple[int, int]]
     excluded_spans: list[tuple[int, int]]
+
+
+@dataclass(frozen=True)
+class MenuMention:
+    names: frozenset[str]
+    start: int
+    end: int
+
+
+@dataclass
+class MenuAnalysis:
+    keywords: list[str]
+    mentions: list[MenuMention]
+    store_exclusions: list[str]
+    ranking_text: str
 
 
 def _match_menu_terms(
@@ -71,7 +86,8 @@ def _match_menu_terms(
             store_excluded.add(match["term"])
         clause_end = store_clause.end() if store_clause else exclusion_end(query, match.end())
         if clause_end is not None or following_exclusions:
-            excluded_spans.append((match.start(), clause_end if clause_end is not None else match.end()))
+            span_end = max(following_exclusions, default=match.end())
+            excluded_spans.append((match.start(), max(span_end, clause_end or match.end())))
             excluded_starts.add(match.start())
             excluded_terms.add(match["term"])
         else:
@@ -93,6 +109,16 @@ def menu_keywords(
     menu_aliases: Mapping[str, Iterable[str]] | None,
     menu_groups: Mapping[str, Iterable[str]] | None = None,
 ) -> list[str]:
+    return analyze_menu_query(query, menu_names, menu_aliases, menu_groups).keywords
+
+
+def analyze_menu_query(
+    query: str,
+    menu_names: Iterable[str],
+    menu_aliases: Mapping[str, Iterable[str]] | None,
+    menu_groups: Mapping[str, Iterable[str]] | None = None,
+) -> MenuAnalysis:
+    """Analyze a normalized query and retain the positions of its requested menus."""
     groups = _normalize_menu_groups(menu_groups)
     matches = _match_menu_terms(query, menu_names, menu_aliases, groups)
     keywords = [term for terms in matches.catalog.values() if matches.included.intersection(terms) for term in terms]
@@ -103,7 +129,21 @@ def menu_keywords(
             terms = matches.catalog.get(member)
             if terms and not matches.excluded.intersection(terms):
                 keywords.append(member)
-    return keywords
+    mentions = []
+    for start, end in sorted(set(matches.included_spans), key=lambda span: (span[0], -span[1])):
+        if mentions and end <= mentions[-1].end:
+            continue
+        term = query[start:end]
+        names = {name for name, aliases in matches.catalog.items() if term in aliases}
+        names.update(member for member in groups.get(term, ()) if member in matches.catalog
+                     and not matches.excluded.intersection(matches.catalog[member]))
+        if names:
+            mentions.append(MenuMention(frozenset(names), start, end))
+    ranking = list(query)
+    for start, end in matches.excluded_spans:
+        ranking[start:end] = " " * (end - start)
+    return MenuAnalysis(keywords, mentions, _excluded_catalog_names(matches, matches.store_excluded, groups),
+                        "".join(ranking))
 
 
 def extract_excluded_menus(
