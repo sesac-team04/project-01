@@ -90,12 +90,41 @@ class QueryPreprocessingTests(unittest.TestCase):
         self.assertEqual(result["purpose_tags"], ["회식"])
         self.assertNotIn("혼밥", result["expanded_keywords"])
 
+    def test_room_keyword_requires_a_direct_request_in_default_purposes(self):
+        for query in ("단체 모임 할 곳", "룸 말고 단체 모임"):
+            with self.subTest(query=query):
+                result = preprocess_query(query)
+                self.assertEqual(result["purpose_tags"], ["회식"])
+                self.assertEqual(result["expanded_keywords"], ["회식", "단체 모임", "단체석"])
+        direct = preprocess_query("룸 있는 곳")
+        self.assertEqual(direct["purpose_tags"], ["회식"])
+        self.assertIn("룸", direct["expanded_keywords"])
+        self.assertEqual(preprocess_query("라거룸 가고 싶어요")["expanded_keywords"], [])
+        custom = preprocess_query("단체 모임 할 곳", purpose_terms={"회식": ("단체 모임", "룸")})
+        self.assertIn("룸", custom["expanded_keywords"])
+
     def test_custom_purpose_terms(self):
         result = preprocess_query(
             "유모차로 갈 수 있는 곳", purpose_terms={"아이 동반": ("유모차", "아기 의자")}
         )
         self.assertEqual(result["purpose_tags"], ["아이 동반"])
         self.assertIn("아기 의자", result["expanded_keywords"])
+
+    def test_direct_purpose_terms_can_be_configured_for_other_requests(self):
+        settings = {
+            "purpose_terms": {"아이 동반": ("가족 식사", "유모차")},
+            "direct_purpose_terms": {"아이 동반": ("유모차", "아기 의자")},
+        }
+        for query, expected in (
+            ("가족 식사할 곳", ["아이 동반", "가족 식사"]),
+            ("유모차를 가져갈 곳", ["아이 동반", "가족 식사", "유모차"]),
+            ("가족 식사, 아기 의자 있는 곳", ["아이 동반", "가족 식사", "아기 의자"]),
+            ("유모차 말고 가족 식사", ["아이 동반", "가족 식사"]),
+        ):
+            with self.subTest(query=query):
+                result = preprocess_query(query, **settings)
+                self.assertEqual(result["expanded_keywords"], expected)
+                self.assertEqual(result["purpose_tags"], ["아이 동반"])
 
     def test_unknown_expressions_preserve_original_query(self):
         query = "자연광이 잘 들어오는 곳"
