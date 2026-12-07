@@ -41,6 +41,15 @@ _STOPWORDS = {
     "맛있어요", "맛있게", "잘먹었", "친절", "사장님", "직원분", "가게", "매장",
 }
 
+_PURPOSE_PATTERNS: dict[str, tuple[str, ...]] = {
+    "혼밥": ("혼밥", "혼자 먹", "혼자 왔", "혼자 가", "1인석", "다찌", "바테이블", "바 좌석"),
+    "데이트": ("데이트", "기념일", "소개팅", "커플", "분위기 좋"),
+    "회식·모임": ("회식", "단체", "모임", "청모", "여러명", "여러 명"),
+    "가성비": ("가성비", "저렴", "혜자", "푸짐", "가격 대비"),
+    "조용한·대화": ("조용", "아늑", "대화하기", "시끄럽지"),
+    "웨이팅": ("웨이팅", "줄 서", "줄서", "대기"),
+}
+
 
 def _tokenize(text: str) -> list[str]:
     return [t.lower() for t in _TOKEN_RE.findall(text)]
@@ -131,6 +140,7 @@ def build_place_documents_and_reviews(
         short_positive_count = 0
         latest_date = None
         token_counter: Counter[str] = Counter()
+        purpose_counter: Counter[str] = Counter()
 
         for raw_rev in raw_reviews:
             norm = NormalizedReview.from_raw_row(raw_rev)
@@ -145,6 +155,10 @@ def build_place_documents_and_reviews(
                 if latest_date is None or norm.visit_date > latest_date:
                     latest_date = norm.visit_date
             if not norm.is_noise_only:
+                lowered = norm.normalized_text.lower()
+                for tag, patterns in _PURPOSE_PATTERNS.items():
+                    if any(pat in lowered for pat in patterns):
+                        purpose_counter[tag] += 1
                 for tok in _tokenize(norm.normalized_text):
                     if tok not in _STOPWORDS and not tok.isdigit():
                         token_counter[tok] += 1
@@ -153,8 +167,19 @@ def build_place_documents_and_reviews(
         non_empty_cnt = len(norm_reviews)
         photo_ratio = round(photo_count / non_empty_cnt, 4) if non_empty_cnt > 0 else 0.0
 
-        # 카테고리 토큰 + 대표 메뉴 토큰 + 리뷰 상위 키워드 결합
-        top_review_kws = [kw for kw, _ in token_counter.most_common(12)]
+        # 최소 2건 이상 언급된 방문 목적 시그널 추출 (건수 내림차순)
+        purpose_signals = {
+            tag: cnt
+            for tag, cnt in purpose_counter.most_common()
+            if cnt >= 2
+        }
+        top_review_kws = list(
+            dict.fromkeys(
+                list(purpose_signals.keys())
+                + [kw for kw, _ in token_counter.most_common(12)]
+            )
+        )[:15]
+
         doc = PlaceSearchDocument(
             place_id=place.place_id,
             place_name=place.place_name,
@@ -176,6 +201,7 @@ def build_place_documents_and_reviews(
             photo_ratio=photo_ratio,
             latest_visit_date=latest_date,
             search_keywords=top_review_kws,
+            purpose_signals=purpose_signals,
         )
         doc.summary_text = doc.build_summary_text()
         docs.append(doc)

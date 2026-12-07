@@ -455,6 +455,7 @@ class PlaceSearchDocument(BaseModel):
     latest_visit_date: date | None = None
 
     search_keywords: list[str] = Field(default_factory=list)
+    purpose_signals: dict[str, int] = Field(default_factory=dict)
     summary_text: str = ""
 
     def build_summary_text(self) -> str:
@@ -469,7 +470,7 @@ class PlaceSearchDocument(BaseModel):
             ]
             menu_str = ", ".join(menu_parts)
             price_str = (
-                f"대표가격 중앙값 {self.median_price:,}원"
+                f"대표메뉴 기준 약 {self.median_price:,}원"
                 if self.median_price is not None
                 else "가격 정보 일부 누락"
             )
@@ -477,10 +478,16 @@ class PlaceSearchDocument(BaseModel):
             menu_str = "메뉴 정보 미제공(이미지 메뉴판 등)"
             price_str = "가격 미제공"
 
+        purpose_str = (
+            ", ".join(f"{k}({v}건)" for k, v in self.purpose_signals.items())
+            if self.purpose_signals
+            else "특정 목적 언급 적음"
+        )
         kw_str = ", ".join(self.search_keywords[:12]) if self.search_keywords else "키워드 추출 전"
         return (
             f"[매장] {self.place_name} | [업종] {cat_label} | [위치] {loc_label}\n"
             f"[메뉴] {menu_str} | [가격] {price_str}\n"
+            f"[방문특징] {purpose_str}\n"
             f"[리뷰지표] 유효리뷰 {self.non_empty_review_count}건, "
             f"포토비율 {self.photo_ratio:.0%}, 단문긍정 {self.short_positive_count}건\n"
             f"[핵심키워드] {kw_str}"
