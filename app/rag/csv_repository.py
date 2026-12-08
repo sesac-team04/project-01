@@ -14,7 +14,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from src.search.schemas import (
+from app.rag.documents import (
     DEFAULT_CONTEXT_CHARS,
     DEFAULT_CONTEXT_K,
     EvidenceReview,

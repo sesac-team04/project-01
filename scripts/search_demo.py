@@ -9,17 +9,17 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-from src.search.csv_repository import (
+from app.rag.csv_repository import (
     InMemoryHybridSearchRepository,
     LocalCsvPlaceSourceRepository,
     build_place_documents_and_reviews,
 )
-from src.search.schemas import SearchQueryInput
-from src.search.vector_store import HybridPlaceSearchEngine, OpenAIPlaceVectorStore
+from app.rag.documents import SearchQueryInput
+from app.rag.retriever import HybridPlaceSearchEngine, OpenAIPlaceVectorStore
 
 
 def _build_engine(
