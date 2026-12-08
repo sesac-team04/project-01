@@ -61,7 +61,7 @@ df = read_sql(
 
 * 리뷰 전체 파일(약 51MB)은 GitHub 용량 경고를 피하려고 3개로 나눠 올렸습니다. 3개를 합치면 전체 리뷰와 같습니다.
 * `data/csv/.gitattributes`로 CSV를 줄바꿈 변환 없이 원본 그대로 보관합니다 (UTF-8 BOM, CRLF 레코드 구분).
-* `src/search/csv_repository.py`는 기본으로 `outputs/data/`를 읽습니다. `data_dir="data/csv"`로 넘기거나, 이 폴더의 CSV를 `outputs/data/`에 복사해서 사용합니다.
+* `app/rag/csv_repository.py`는 기본으로 `outputs/data/`를 읽습니다. `data_dir="data/csv"`로 넘기거나, 이 폴더의 CSV를 `outputs/data/`에 복사해서 사용합니다.
 
 식당 786곳은 수집한 매장 중 카카오 주소와 네이버 플레이스 주소가 일치하는 곳만 남긴 결과입니다. 주소 검증은 수작업으로 진행했으며 이 폴더의 코드에는 포함되지 않습니다 (YIJ-29).
 
@@ -103,4 +103,3 @@ CREATE SCHEMA IF NOT EXISTS naver;   -- 최초 1회
 
 * Windows psql은 기본 인코딩이 UHC입니다. SQL 파일마다 `SET client_encoding = 'UTF8'`을 넣어 두었습니다.
 * 리뷰 본문에 NUL 문자(`\x00`)가 있으면 `\copy`가 실패합니다. 현재 CSV는 제거된 상태이고, `naver_crawler.py`는 저장할 때 NUL 문자를 제거합니다.
-* `sql/001_init_search_schema.sql`(검색용 `places` 계열 테이블)과는 별도의 스키마입니다. 두 스키마의 관계는 팀에서 정리 중입니다.
