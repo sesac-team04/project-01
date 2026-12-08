@@ -9,7 +9,7 @@
 - outputs/kakao/kakao_restaurants_checked.csv : 전체 + 대조 결과 컬럼
 - outputs/kakao/kakao_restaurants_active.csv  : 인허가상 영업 중인 곳만
 
-실행: collect_kakao.py 다음에 프로젝트 루트에서 `python data_pipeline/collect/check_license.py`
+실행: collect_kakao.py 다음에 프로젝트 루트에서 `python data/collect/check_license.py`
 (.env에 SEOUL_API_KEY 필요)
 """
 

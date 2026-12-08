@@ -4,7 +4,7 @@
 --
 -- 실행 순서: 01_create_naver_schema.sql -> 02_load_naver_data.sql -> 03_derive_naver_columns.sql
 -- 실행 방법: 프로젝트 루트에서 psql로 접속한 뒤
---   \i data_pipeline/sql/02_load_naver_data.sql
+--   \i data/sql/02_load_naver_data.sql
 -- CSV 위치: outputs/data/ (restaurants.csv, menus.csv, reviews_part_1~3.csv, Git에 올리지 않음)
 --
 -- 다시 넣을 때(데이터 갱신 후): 아래 TRUNCATE 주석을 풀고 실행한다.

@@ -5,7 +5,7 @@
 마지막에 중심에서 RADIUS_M 안에 있는 곳만 남긴다.
 
 결과: outputs/kakao/kakao_restaurants.csv
-실행: 프로젝트 루트에서 `python data_pipeline/collect/collect_kakao.py` (.env에 KAKAO_REST_KEY 필요)
+실행: 프로젝트 루트에서 `python data/collect/collect_kakao.py` (.env에 KAKAO_REST_KEY 필요)
 """
 
 import csv
