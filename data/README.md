@@ -8,6 +8,7 @@ DB 접속 정보, 테이블 설명, 데이터 주의사항은 Linear 문서 **[�
 
 ```
 data/
+├── csv/                     # 최종 데이터 CSV 5개
 ├── collect/
 │   ├── collect_kakao.py     # 1. 카카오 로컬 API로 반경 1km 음식점 수집
 │   ├── check_license.py     # 2. 서울시 인허가 데이터와 대조해 영업 중인 곳만 추림
@@ -20,13 +21,15 @@ data/
 
 ## 최종 데이터 (2026-12-08)
 
-CSV는 용량이 커서 Git에 올리지 않습니다. 이지님께 받아 `outputs/data/`에 넣습니다. `src/search/csv_repository.py`도 같은 위치를 읽습니다.
-
 | 파일 | 건수 |
 | -- | -- |
-| `outputs/data/restaurants.csv` | 식당 786곳 |
-| `outputs/data/menus.csv` | 메뉴 17,130건 |
-| `outputs/data/reviews_part_1.csv` ~ `reviews_part_3.csv` | 리뷰 합계 195,156건 |
+| `data/csv/restaurants.csv` | 식당 786곳 |
+| `data/csv/menus.csv` | 메뉴 17,130건 |
+| `data/csv/reviews_part_1.csv` ~ `reviews_part_3.csv` | 리뷰 합계 195,156건 |
+
+* 리뷰 전체 파일(약 51MB)은 GitHub 용량 경고를 피하려고 3개로 나눠 올렸습니다. 3개를 합치면 전체 리뷰와 같습니다.
+* `data/csv/.gitattributes`로 CSV를 줄바꿈 변환 없이 원본 그대로 보관합니다 (UTF-8 BOM, CRLF 레코드 구분).
+* `src/search/csv_repository.py`는 기본으로 `outputs/data/`를 읽습니다. `data_dir="data/csv"`로 넘기거나, 이 폴더의 CSV를 `outputs/data/`에 복사해서 사용합니다.
 
 식당 786곳은 수집한 매장 중 카카오 주소와 네이버 플레이스 주소가 일치하는 곳만 남긴 결과입니다. 주소 검증은 수작업으로 진행했으며 이 폴더의 코드에는 포함되지 않습니다 (YIJ-29).
 
@@ -49,7 +52,7 @@ python data/collect/naver_crawler.py --kakao-csv outputs/kakao/kakao_restaurants
 
 * 크롤러는 매장당 최신 리뷰를 최대 500건 수집합니다. 중간에 멈추면 `--start-row`로 이어서 실행할 수 있고, 이미 저장한 리뷰는 `review_key`로 건너뜁니다.
 * 옵션 전체는 `python data/collect/naver_crawler.py --help`로 확인합니다.
-* 크롤링 결과를 `outputs/data/` 형식(식당 정보 결합, 주소 검증, 리뷰 3분할)으로 만드는 단계는 수작업입니다.
+* 크롤링 결과를 `data/csv/` 형식(식당 정보 결합, 주소 검증, 리뷰 3분할)으로 만드는 단계는 수작업입니다.
 
 ## DB에 적재하기
 
