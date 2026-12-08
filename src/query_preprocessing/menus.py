@@ -59,6 +59,11 @@ def _match_menu_terms(
     terms_in_query.update(groups_in_query)
     specific_names = {name for members in groups.values() for name in members if name in menu_terms}
     matches = [match for term in terms_in_query for match in mention_matches(query, term, _MENU_SUFFIXES)]
+    store_clauses = {
+        match.end(): clause
+        for match in matches
+        if (clause := _PLACE_EXCLUSION.match(query, match.end())) is not None
+    }
     excluded_starts = set()
     store_excluded_starts = set()
     excluded_terms = set()
@@ -68,6 +73,9 @@ def _match_menu_terms(
     included_terms = set()
     # Walk backwards so the exclusion after the last item also covers earlier items in its list.
     for match in sorted(matches, key=lambda item: item.start(), reverse=True):
+        if any(start <= match.start() and match.end("term") <= clause.end()
+               for start, clause in store_clauses.items()):
+            continue
         # A shorter name inside an explicit child menu is not a separate request.
         if any(
             other.start() <= match.start() and match.end("term") <= other.end("term")
@@ -80,7 +88,7 @@ def _match_menu_terms(
             end for end in excluded_starts
             if end >= match.end("term") and _LIST_SEPARATOR.fullmatch(query[match.end("term"):end])
         }
-        store_clause = _PLACE_EXCLUSION.match(query, match.end())
+        store_clause = store_clauses.get(match.end())
         if store_clause or following_exclusions.intersection(store_excluded_starts):
             store_excluded_starts.add(match.start())
             store_excluded.add(match["term"])

@@ -176,9 +176,10 @@ class QueryPreprocessingTests(unittest.TestCase):
         self.assertEqual(eligible_place_ids(menus, **options), {"a", "b"})
         self.assertEqual(eligible_place_ids(menus, excluded_place_menus=("돈까스",), **options), {"b"})
         self.assertEqual(
-            preprocess_query("돈까스를 파는 곳은 빼고 우동", menu_names=("돈까스", "우동"))["expanded_keywords"],
+            preprocess_query("돈까스를 파는 곳은 빼고 우동", menu_names=("돈까스", "파", "우동"))["expanded_keywords"],
             ["우동"],
         )
+        self.assertEqual(preprocess_query("파도 먹고 싶어요", menu_names=("파",))["expanded_keywords"], ["파"])
 
     def test_general_price_and_independent_menu_price_bounds(self):
         menus = {
