@@ -1,0 +1,2 @@
+# CSV는 원본 바이트(UTF-8 BOM, CRLF 레코드 구분, 본문 속 LF)를 그대로 보존한다.
+*.csv -text
