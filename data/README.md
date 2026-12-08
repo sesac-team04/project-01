@@ -16,8 +16,40 @@ data/
 └── sql/
     ├── 01_create_naver_schema.sql   # 테이블 생성
     ├── 02_load_naver_data.sql       # CSV 적재 (psql 전용)
-    └── 03_derive_naver_columns.sql  # 숫자 가격, 날짜형 방문일 계산
+    ├── 03_derive_naver_columns.sql  # 숫자 가격, 날짜형 방문일 계산
+    └── db.py                        # 팀 DB(naver 스키마)를 pandas로 불러오기
 ```
+
+## Python에서 팀 DB 불러오기
+
+프로젝트 루트 `.env`에 teamdb 주소를 넣습니다. 비밀번호는 Linear 가이드 문서를 참고합니다.
+
+```
+DATABASE_URL=postgresql+psycopg://team04:<비밀번호>@192.168.100.68:5432/teamdb
+```
+
+프로젝트 루트에서 `python -m data.sql.db`를 실행하면 테이블별 건수가 나와 연결을 확인할 수 있습니다.
+
+```python
+from data.sql.db import load_restaurants, load_menus, load_reviews, read_sql
+
+restaurants = load_restaurants()                       # 식당 786곳
+menus = load_menus(place_ids=["33525384"])             # 특정 식당 메뉴
+reviews = load_reviews(place_ids=["33525384"], text_only=True, limit=100)
+df = read_sql(
+    "SELECT place_id, count(*) AS n FROM naver.reviews WHERE has_photo GROUP BY 1",
+)
+```
+
+| 함수 | 내용 |
+| -- | -- |
+| `load_restaurants()` | 식당 전체 |
+| `load_menus(place_ids=None)` | 메뉴. `place_ids`로 식당을 고를 수 있음 |
+| `load_reviews(place_ids=None, text_only=False, limit=None)` | 리뷰. `text_only=True`면 본문이 빈 리뷰 제외 |
+| `read_sql(sql, params=None)` | 직접 쓴 SQL 실행. 값은 `:이름` 파라미터로 전달 |
+
+* 리뷰 전체(약 19만 건)를 한 번에 불러오면 수십 초 걸리고 메모리를 많이 씁니다. 필요한 식당이나 개수로 줄여서 쓰세요.
+* DB가 이지님 PC에서 돌아가므로, PC가 꺼져 있으면 5초 뒤 연결 오류가 납니다. 그럴 때는 `data/csv/`의 CSV를 쓰면 됩니다.
 
 ## 최종 데이터 (2026-12-08)
 
