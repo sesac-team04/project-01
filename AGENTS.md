@@ -18,8 +18,9 @@
 
 ## 3. Git 브랜치, 커밋, PR 및 복구 규칙
 - `main` 브랜치는 보호 규칙이 적용되어 있으므로 직접 커밋·푸시하지 않습니다.
-- 통합 브랜치는 `dev`이며, 개인 작업은 **팀원당 1개의 고정 개인 브랜치**(예: `feat/kihoon`, `feat/yiji`, `feat/minkyung`, `feat/junha`)에서 진행하고 `dev`로 PR을 올려 통합합니다. (`dev` 직접 개발·push 금지)
-  - PR 머지 후 같은 개인 브랜치를 계속 사용하므로, 새 작업을 시작하기 전 반드시 `git fetch origin` 후 `git merge --no-edit origin/dev`로 최신 `dev`를 반영합니다.
+- 통합 브랜치는 `dev`이며, 개인 작업은 **팀원당 1개의 고정 개인 브랜치**(예: `feat/kihoon`, `feat/yiji`, `feat/minkyung`, `feat/junha`)에서 진행합니다.
+  - `dev`로 통합할 때는 다른 팀원의 별도 승인 대기 없이, **반드시 `git fetch origin` 후 `git merge --no-edit origin/dev`로 최신 `dev`를 먼저 반영해 충돌 해결 및 테스트 통과를 확인한 뒤** 각자(또는 담당 AI가) PR 셀프 머지(`Create a merge commit`)로 `dev`에 올립니다. (충돌 해결 시 다른 팀원의 코드를 임의로 덮어쓰지 않도록 확인합니다.)
+  - PR 머지 후 같은 개인 브랜치를 계속 사용하므로, 새 작업을 시작하기 전에도 최신 `origin/dev`를 반영합니다.
   - 개인 브랜치에는 이슈 ID가 없으므로 커밋 메시지(`[YIJ-<번호>]`)와 PR 본문(`Closes YIJ-<번호>`)에 이슈 ID를 반드시 명시합니다.
 - 공통 파일(`main.py`, `requirements.txt`, DB 스키마/ERD, API 입출력 규격 등)은 변경 전 팀원과 사전 협의하며, 다른 사람의 작업 브랜치에 허락 없이 push하지 않습니다.
 - 원격 동기화 규칙:
@@ -31,7 +32,7 @@
 - 여러 파일을 수정한 경우 한 번에 묶어 커밋하지 않고 **독립적인 파일(문서·설정·단독 모듈)별로 개별 스테이징·커밋**하는 것을 원칙으로 합니다.
   - 예외(원자성 보호): 서로 import·호출로 강하게 결합되어 한 파일만 커밋하면 실행·테스트가 깨지는 코드 파일은 최소 동작 단위(구현 + 관련 테스트)로 묶어 커밋합니다.
   - `git push`는 파일별(또는 최소 동작 단위별) 커밋을 마친 뒤 논리적 작업 단위 끝에서 실행합니다.
-- PR 생성 시 Base 브랜치는 `dev`로 지정하고, [.github/pull_request_template.md](.github/pull_request_template.md)에 맞춰 `Closes YIJ-<번호>`를 반드시 기입합니다. 병합은 이력 보존 및 `git revert` 호환을 위해 `Create a merge commit` 방식을 기준으로 합니다.
+- PR 생성 시 Base 브랜치는 `dev`로 지정하고, [.github/pull_request_template.md](.github/pull_request_template.md)에 맞춰 `Closes YIJ-<번호>`를 반드시 기입합니다. 별도 리뷰 승인 대기 없이 각자 충돌·테스트 확인 후 `Create a merge commit` 방식으로 `dev`에 바로 병합합니다.
 - 오류 해결용으로 `git push --force`, `git reset --hard`, `git clean -fd`(특히 `-x` 옵션)를 무작정 실행하지 않습니다.
   - 실수로 `dev`/`main`에서 작업한 경우 먼저 `git switch <개인브랜치>` 또는 임시 분기로 작업을 보존한 뒤 복구합니다.
   - 이미 공용 브랜치에 통합된 오류는 `git revert` 후 PR로 되돌립니다.
