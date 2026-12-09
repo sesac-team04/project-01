@@ -6,6 +6,7 @@ import re
 from difflib import SequenceMatcher
 
 import pandas as pd
+from app.analysis.review_trust import DEFAULT_REVIEW_THRESHOLDS, ReviewTrustThresholds
 
 _WORD_RE = re.compile(r"[가-힣]{2,}|[a-zA-Z]{2,}")
 
@@ -14,7 +15,8 @@ def select_diverse_reviews(
     reviews: pd.DataFrame,
     *,
     limit: int = 20,
-    similarity_threshold: float = 0.75,
+    thresholds: ReviewTrustThresholds = DEFAULT_REVIEW_THRESHOLDS,
+    similarity_threshold: float | None = None,
     text_column: str = "review_text",
 ) -> pd.DataFrame:
     """비슷한 문장은 하나만 남기고, 내용이 다른 리뷰를 우선 골라 돌려준다.
@@ -24,6 +26,9 @@ def select_diverse_reviews(
     """
     if limit < 0:
         raise ValueError("limit은 0 이상이어야 합니다")
+    similarity_threshold = (
+        thresholds.similar_text_ratio if similarity_threshold is None else similarity_threshold
+    )
     if not 0 <= similarity_threshold <= 1:
         raise ValueError("similarity_threshold는 0과 1 사이여야 합니다")
     if text_column not in reviews.columns:
