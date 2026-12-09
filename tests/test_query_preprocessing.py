@@ -11,10 +11,24 @@ from app.rag.query import (
 from app.rag.query.candidate_filters import eligible_place_ids
 from app.rag.query.constraints import inspect_query_limits
 from app.rag.query.menus import analyze_menu_query
-from app.rag.query.search_adapter import _menu_conditions, _review_assessments
+from app.rag.query.search_adapter import _menu_conditions, _preference_reviews, _review_assessments
 
 
 class QueryPreprocessingTests(unittest.TestCase):
+    def test_preference_review_distinguishes_an_experience_from_an_expectation(self):
+        reviews = [
+            SimpleNamespace(review_key="expectation", normalized_text="조용한 분위기를 생각하고 방문했어요."),
+            SimpleNamespace(review_key="negated", normalized_text="대화하기 좋지 않았어요."),
+            SimpleNamespace(review_key="denial", normalized_text="조용한 분위기는 아니었어요."),
+            SimpleNamespace(review_key="direct", normalized_text="음악이 잔잔하고 대화하기 좋았어요."),
+        ]
+        engine = SimpleNamespace(search_evidence_reviews=lambda place_id, request: reviews)
+        selected = _preference_reviews(
+            engine, "place", build_search_query("조용한 분위기의 식당"),
+            [("조용한 분위기", "대화하기 좋")],
+        )
+        self.assertEqual([review.review_key for review in selected], ["direct"])
+
     def test_catalog_spelling_aliases_are_derived_across_menu_types(self):
         names = (
             "참치 김밥", "참치김밥", "참치 포케", "참치", "김밥",

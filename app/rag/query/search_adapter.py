@@ -24,6 +24,10 @@ _OR = re.compile(r"(?<![가-힣a-z0-9])(?:또는|혹은|아니면)(?![가-힣a-z
 _ATTACHED_OR = re.compile(r"(?:이나|나)\s+")
 _AND = re.compile(r"(?<!\d),(?!\d)|(?<![가-힣])그리고(?![가-힣])")
 _MENU_SALE = re.compile(r"(?:판매하는|취급하는|파는)\s*(?:곳|매장|식당)")
+_NON_SUPPORTING_CONTINUATION = re.compile(
+    r"\s*(?:이|가|을|를|은|는|인|이라)?\s*"
+    r"(?:않|못|없|아니|원했|기대했|생각하(?:고|며)|였으면|줄\s*알|지\s*(?:않|못|는))"
+)
 
 
 @dataclass(frozen=True)
@@ -200,8 +204,16 @@ def search_csv_with_report(
             if candidate is None:
                 continue
             reviews = _rank_reviews(shortlist, doc.place_id, direct, candidate.evidence_reviews)
-            candidate = candidate.model_copy(update={"evidence_reviews": reviews})
             review_conditions = tuple(dict.fromkeys((*purpose.required_evidence, *additional_evidence)))
+            if purpose.review_preferences:
+                supported = _preference_reviews(shortlist, doc.place_id, direct, purpose.review_preferences)
+                if not review_conditions:
+                    preferred_keys = {review.review_key for review in supported}
+                    reviews = [*supported, *(review for review in reviews if review.review_key not in preferred_keys)]
+                    reviews = reviews[:direct.evidence_per_place]
+                # A preference can improve rank without removing a candidate.
+                rank -= min(len(supported), 2) * 3
+            candidate = candidate.model_copy(update={"evidence_reviews": reviews})
             verdicts = _review_assessments(candidate, review_conditions, assess_review)
             if doc.place_id not in candidates:
                 assessments.setdefault(doc.place_id, {}).update(verdicts)
@@ -250,6 +262,29 @@ def _rank_reviews(
             reviews[key] = review
             scores[key] = scores.get(key, 0.0) + weight / rank
     return [reviews[key] for key in sorted(scores, key=scores.get, reverse=True)[:direct.evidence_per_place]]
+
+
+def _preference_reviews(
+    engine: InMemoryHybridSearchRepository,
+    place_id: str,
+    request: SearchQueryInput,
+    preferences: Iterable[tuple[str, ...]],
+) -> list[EvidenceReview]:
+    """Look for review text that supports a preference explicitly mentioned in the query."""
+    supported = {}
+    for terms in preferences:
+        lookup = request.model_copy(update={
+            "raw_query": "", "expanded_keywords": list(terms), "evidence_per_place": 10,
+        })
+        for review in engine.search_evidence_reviews(place_id, lookup):
+            text = normalize(review.normalized_text)
+            if any(
+                not _NON_SUPPORTING_CONTINUATION.match(text, match.end())
+                for term in terms for match in re.finditer(re.escape(term), text)
+            ):
+                supported.setdefault(review.review_key, review)
+                break
+    return list(supported.values())
 
 
 def _review_assessments(

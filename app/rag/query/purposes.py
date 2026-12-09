@@ -31,6 +31,7 @@ class PurposeAnalysis:
     inferred: list[str]
     required_evidence: tuple[str, ...]
     excluded_spans: list[tuple[int, int]]
+    review_preferences: list[tuple[str, ...]]
 
 
 def analyze_purposes(
@@ -82,11 +83,15 @@ def analyze_purposes(
             tags.append(label)
             direct.extend(term for term in (*terms, *direct_terms) if term in matched)
             inferred.extend(term for term in terms if term not in direct_terms and term not in excluded)
+    review_preferences = []
     for label, expressions in preferences.items():
         terms = tuple(map(normalize, (label, *expressions)))
         if matched.intersection(terms):
             direct.extend(term for term in terms if term in matched)
-            inferred.extend(term for term in terms if term not in excluded)
+            related = tuple(term for term in terms if term and term not in excluded)
+            inferred.extend(related)
+            if preference_terms and label in preference_terms and related:
+                review_preferences.append(related)
     required = []
     for label, expressions in _FACILITIES.items():
         terms = (label, *expressions)
@@ -96,7 +101,9 @@ def analyze_purposes(
         if absence.intersection(terms):
             required.append(f"{label} 없음")
     direct = list(dict.fromkeys(direct))
-    return PurposeAnalysis(tags, direct, list(dict.fromkeys(inferred)), tuple(required), excluded_spans)
+    return PurposeAnalysis(
+        tags, direct, list(dict.fromkeys(inferred)), tuple(required), excluded_spans, review_preferences,
+    )
 
 
 def visit_purposes(
