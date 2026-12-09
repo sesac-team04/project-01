@@ -212,6 +212,7 @@ def search_csv_with_report(
 
     plans = []
     issues = []
+    notices = []
 
     # --------------------------------------------------------
     # 3. 검색 조건 분석 및 검색 계획 구성
@@ -256,6 +257,14 @@ def search_csv_with_report(
 
         issues.extend((*unsupported, *unscoped))
 
+        # 메뉴 요청을 인식했지만 판매 정보를 확인하지
+        # 못했다면 해당 조건을 무시하고 추천하지 않는다.
+        for term in menu.unresolved_terms:
+            notices.append(
+                f"'{term}'에 해당하는 판매 메뉴를 "
+                "현재 데이터에서 확인할 수 없습니다."
+            )
+
         plans.append(
             _SearchClause(
                 text,
@@ -272,9 +281,13 @@ def search_csv_with_report(
         or len({bool(plan.limits) for plan in plans}) > 1
         or any(_AND.search(plan.text) for plan in plans)
         or (
-            any(plan.menu.mentions for plan in plans)
+            any(
+                plan.menu.mentions or plan.menu.unresolved_terms
+                for plan in plans
+            )
             and any(
                 not plan.menu.mentions
+                and not plan.menu.unresolved_terms
                 and not plan.purpose.required_evidence
                 for plan in plans
             )
@@ -283,6 +296,19 @@ def search_csv_with_report(
         issues.append(
             "여러 대안에서 조건의 적용 범위를 확인할 수 없습니다."
         )
+
+    # OR에서는 확인 가능한 대안만 검색한다.
+    # AND 또는 단일 요청은 미확인 메뉴가 있으면 중단한다.
+    if separators and not issues:
+        plans = [
+            plan for plan in plans
+            if not plan.menu.unresolved_terms
+        ]
+
+        if not plans:
+            issues.extend(notices)
+    else:
+        issues.extend(notices)
 
     if issues:
         return CsvSearchReport(
@@ -585,9 +611,11 @@ def search_csv_with_report(
             # 6-5. 최종 후보 및 리뷰 근거 저장
             # ------------------------------------------------
 
+            # 처음 등장한 매장은 순위와 관계없이 저장하고,
+            # 이미 저장된 매장은 기존보다 순위가 높을 때 갱신한다.
             if rank < qualification_rank.get(
                 doc.place_id,
-                len(ordered),
+                float("inf"),
             ):
 
                 candidates[doc.place_id] = candidate
@@ -642,7 +670,7 @@ def search_csv_with_report(
     return CsvSearchReport(
         [candidates[key] for key in ranked[:10]],
         context,
-        tuple(issues),
+        tuple(dict.fromkeys((*issues, *notices))),
         assessments,
     )
 

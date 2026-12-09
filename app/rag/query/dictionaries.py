@@ -158,21 +158,142 @@ OPTION_PATTERNS = (
 
 
 def is_option_menu(name: str) -> bool:
-    """추가 옵션에 해당하는 메뉴인지 확인한다."""
+    """독립 음식이 아닌 추가 옵션인지 판단한다."""
 
+    normalized = normalize(name)
     compact = canonical_name(name)
 
-    return (
-        compact.startswith("추가")
-        or compact.endswith("추가")
-        or any(pattern in compact for pattern in OPTION_PATTERNS)
+    # ----------------------------------------------------
+    # 1. 명시적인 추가 메뉴 표시
+    # ----------------------------------------------------
+
+    if re.search(
+        r"^(?:추가|\(추가\)|\[추가\])",
+        compact,
+    ):
+        return True
+
+    if re.search(
+        r"[\(\[](?:추가|추가메뉴|토핑추가|사리추가|면추가|소스추가|치즈추가|샷추가|시럽추가|재료추가)[\)\]]",
+        compact,
+    ):
+        return True
+
+    # ----------------------------------------------------
+    # 2. 메뉴명 뒤에 붙은 수량 및 설명 구분
+    # ----------------------------------------------------
+    # 예: 삼겹살추가(150g), 곤이 추가 (인기)
+
+    main_name = normalized
+
+    while True:
+        cleaned = re.sub(
+            r"\s*[\(\[][^()\[\]]*[\)\]]\s*$",
+            "",
+            main_name,
+        ).strip()
+
+        if cleaned == main_name:
+            break
+
+        main_name = cleaned
+
+    # 수량 및 제공 단위 제거
+    main_name = re.sub(
+        r"\s*(?:한접시|\d+\s*(?:인분|접시|조각|"
+        r"마리|개|g|kg|ml|l|ea|p|pcs))\s*$",
+        "",
+        main_name,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    main_compact = canonical_name(main_name)
+
+    # ----------------------------------------------------
+    # 3. 추가 옵션으로 끝나는 표현 판단
+    # ----------------------------------------------------
+
+    if main_compact.endswith("추가"):
+        return True
+
+    if main_compact.endswith("토핑"):
+        return True
+
+    if main_compact.endswith("사리"):
+        # 고사리처럼 식재료 이름인 경우는 제외한다.
+        if main_compact.endswith("고사리"):
+            return False
+
+        # 여러 음식으로 구성된 경우에는
+        # 전체 메뉴가 아닌 구성 음식별로 판단한다.
+        if len(split_menu_components(main_name)) > 1:
+            return False
+
+        return True
+
+    # ----------------------------------------------------
+    # 4. 기존 추가 옵션 표현 유지
+    # ----------------------------------------------------
+
+    return any(
+        pattern in main_compact
+        for pattern in OPTION_PATTERNS
     )
+
+
+def matches_word_term(name: str, term: str) -> bool:
+    """다른 단어의 일부가 아닌 독립적인 표현인지 확인한다."""
+
+    name = normalize(name)
+    term = normalize(term)
+
+    for variant, standard in COMMON_VARIANTS.items():
+        name = name.replace(variant, standard)
+        term = term.replace(variant, standard)
+
+    if not term:
+        return False
+
+    pattern = (
+        rf"(?<![0-9a-z가-힣])"
+        rf"{re.escape(term)}"
+        rf"(?![0-9a-z가-힣])"
+    )
+
+    return re.search(pattern, name) is not None
+
+
+
+def split_menu_components(name: str) -> list[str]:
+    """명확한 구분자를 기준으로 구성 음식을 분리한다."""
+
+    # 세트 구성: +, &, 쉼표
+    # 선택 구성: /, or, 또는, 혹은
+    pattern = (
+        r"[+＋&＆,，/／]"
+        r"|(?<![a-zA-Z])or(?![a-zA-Z])"
+        r"|\s+(?:또는|혹은)\s+"
+    )
+
+    components = re.split(
+        pattern,
+        name,
+        flags=re.IGNORECASE,
+    )
+
+    return [
+        component.strip()
+        for component in components
+        if component.strip()
+    ]
 
 
 def matches_group(
     name: str,
     include_terms: set[str],
     exclude_terms: set[str],
+    word_terms: set[str] | None = None,
+    exact_terms: set[str] | None = None,
 ) -> bool:
     """실제 메뉴가 해당 메뉴군에 포함되는지 판단한다."""
 
@@ -181,14 +302,30 @@ def matches_group(
 
     # '+' 등으로 구분된 세트 메뉴는 구성 음식별로 확인한다.
     # 예: 돈까스 + 우동 세트
-    components = re.split(r"[+＋&＆]", name)
+    components = split_menu_components(name)
 
     for component in components:
+
+        if is_option_menu(component):
+            continue
+
         compact = canonical_name(component)
 
+        # 포함 일치: 다른 단어와 결합할 수 있다.
         included = any(
             term in compact for term in include_terms
         )
+
+        # 독립 일치: 다른 단어 내부의 표현은 제외한다.
+        word_matched = any(
+            matches_word_term(component, term)
+            for term in (word_terms or ())
+        )
+
+        # 완전 일치: 구성 음식의 전체 이름을 비교한다.
+        exact_matched = compact in (exact_terms or set())
+
+        included = included or word_matched or exact_matched
 
         excluded = any(
             term in compact for term in exclude_terms
@@ -264,6 +401,22 @@ def build_menu_groups(
             aliases,
         )
 
+        # 독립 일치에서는 원래 단어 경계를 유지한다.
+        word_terms = {
+            normalize(expression)
+            for term in rule.get("include_word", [])
+            for expression in (
+                term,
+                *aliases.get(normalize(term), []),
+            )
+            if normalize(expression)
+        }
+
+        exact_terms = expand_group_terms(
+            rule.get("include_exact", []),
+            aliases,
+        )
+
         # 포함 조건을 충족하고 제외 조건에 해당하지 않는
         # 실제 등록 메뉴만 반환한다.
         groups[label] = [
@@ -273,6 +426,8 @@ def build_menu_groups(
                 name,
                 include_terms,
                 exclude_terms,
+                word_terms,
+                exact_terms,
             )
         ]
 

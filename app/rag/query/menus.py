@@ -1,7 +1,7 @@
 """Expand mentions of menu names from the supplied catalog."""
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 
 from .matching import (
@@ -60,6 +60,7 @@ class MenuAnalysis:
     mentions: list[MenuMention]
     store_exclusions: list[str]
     ranking_text: str
+    unresolved_terms: list[str] = field(default_factory=list)
 
 
 # ------------------------------------------------------------
@@ -170,6 +171,45 @@ def _normalize_menu_groups(
 # 4. 사용자 입력에서 메뉴 표현 찾기
 # ------------------------------------------------------------
 
+
+# 메뉴 판매 행위를 나타내는 동사 표현
+_SALE_VERB = re.compile(
+    r"(?<![0-9a-z가-힣])"
+    r"(?:파는|팔고|팔아서|팔아주는|"
+    r"판매하는|판매하고|취급하는|취급하고)"
+    r"(?![0-9a-z가-힣])"
+)
+
+
+def _menu_mention_matches(query, term, suffixes):
+    """메뉴명과 판매 행위를 나타내는 표현을 구분한다."""
+
+    # 문장 안에서 판매 행위를 나타내는 위치를 확인한다.
+    verb_spans = [
+        match.span()
+        for match in _SALE_VERB.finditer(query)
+    ]
+
+    for match in mention_matches(query, term, suffixes):
+
+        start, end = match.span("term")
+
+        # 판매 행위를 나타내는 동사 내부의 표현은
+        # 독립적인 메뉴 조건으로 처리하지 않는다.
+        if any(
+            verb_start <= start
+            and end <= verb_end
+            and match.end() <= verb_end
+            and query[verb_end:].lstrip().startswith(
+                ("곳", "식당", "매장", "가게", "음식점")
+            )
+            for verb_start, verb_end in verb_spans
+        ):
+            continue
+
+        yield match
+
+
 def _match_menu_terms(
     query: str,
     menu_names: Iterable[str],
@@ -203,7 +243,7 @@ def _match_menu_terms(
     matches = [
         match
         for term in sorted(terms_in_query)
-        for match in mention_matches(
+        for match in _menu_mention_matches(
             query,
             term,
             _MENU_SUFFIXES,
@@ -392,6 +432,7 @@ def analyze_menu_query(
 
     keywords = []
     mentions = []
+    unresolved_terms = []
 
     # --------------------------------------------------------
     # 7-1. 실제 등록 메뉴 검색
@@ -434,6 +475,7 @@ def analyze_menu_query(
         ]
 
         if not names:
+            unresolved_terms.append(term)
             continue
 
         # 실제 판매 메뉴만 메뉴 조건으로 저장한다.
@@ -478,7 +520,7 @@ def analyze_menu_query(
             if not expression or expression not in query:
                 continue
 
-            for match in mention_matches(
+            for match in _menu_mention_matches(
                 query,
                 expression,
                 _MENU_SUFFIXES,
@@ -510,6 +552,7 @@ def analyze_menu_query(
                 ):
                     continue
 
+                unresolved_terms.append(expression)
                 keywords.extend(expressions)
 
     # --------------------------------------------------------
@@ -535,6 +578,7 @@ def analyze_menu_query(
             groups,
         ),
         ranking_text="".join(ranking),
+        unresolved_terms=list(dict.fromkeys(unresolved_terms)),
     )
 
 
