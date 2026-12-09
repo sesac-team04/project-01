@@ -15,8 +15,8 @@ from .pipeline import preprocess_query
 from .purposes import PurposeAnalysis, analyze_purposes
 
 if TYPE_CHECKING:
-    from src.search.csv_repository import InMemoryHybridSearchRepository
-    from src.search.schemas import (
+    from app.rag.csv_repository import InMemoryHybridSearchRepository
+    from app.rag.documents import (
         EvidenceReview, HybridSearchCandidate, PlaceSearchDocument, SearchContextPayload, SearchQueryInput,
     )
 
@@ -72,7 +72,7 @@ def build_search_query(
         direct_purpose_terms=direct_purpose_terms,
     )
     # Load the search dependency only when building a search request.
-    from src.search.schemas import SearchQueryInput
+    from app.rag.documents import SearchQueryInput
 
     return SearchQueryInput(**fields)
 
@@ -123,8 +123,8 @@ def search_csv_with_report(
     direct_purpose_terms: Mapping[str, Iterable[str]] | None = None,
 ) -> CsvSearchReport:
     """Return ranked matches and report request conditions that cannot be established."""
-    from src.search.csv_repository import InMemoryHybridSearchRepository
-    from src.search.schemas import SearchContextPayload, SearchQueryInput
+    from app.rag.csv_repository import InMemoryHybridSearchRepository
+    from app.rag.documents import SearchContextPayload, SearchQueryInput
 
     normalized = normalize(query)
     if not normalized:

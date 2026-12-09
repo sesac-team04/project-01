@@ -15,8 +15,8 @@ import numpy as np
 from dotenv import load_dotenv
 from openai import OpenAI
 
-from src.search.csv_repository import InMemoryHybridSearchRepository, _tokenize
-from src.search.schemas import (
+from app.rag.csv_repository import InMemoryHybridSearchRepository, _tokenize
+from app.rag.documents import (
     DEFAULT_CONTEXT_CHARS,
     DEFAULT_CONTEXT_K,
     HybridSearchCandidate,

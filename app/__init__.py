@@ -1,1 +1,1 @@
-"""Web demo application. Team search modules are kept in src."""
+"""신촌 한 끼 백엔드 패키지."""
