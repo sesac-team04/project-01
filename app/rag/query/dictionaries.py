@@ -22,6 +22,14 @@ class EvidenceRule(TypedDict):
     negative_review_terms: list[str]
 
 
+class SentimentAttributeRule(TypedDict):
+    target: str
+    attribute_terms: list[str]
+    positive_terms: list[str]
+    negative_terms: list[str]
+    context_terms: list[str]
+
+
 class DictionarySettings(TypedDict):
     menu_aliases: dict[str, list[str]]
     menu_groups: dict[str, list[str]]
@@ -333,3 +341,135 @@ def load_query_dictionaries(
             "facility_terms", {}
         ),
     }
+
+
+# ------------------------------------------------------------
+# 6. 감성·속성 표현 사전 로딩 및 검증
+# ------------------------------------------------------------
+
+def load_sentiment_attributes() -> dict[str, SentimentAttributeRule]:
+    """리뷰의 속성별 감성 분석에 사용할 사전을 반환한다."""
+
+    # 1. 감성 사전 파일의 위치를 설정한다.
+    directory = (
+        Path(__file__).resolve().parents[3]
+        / "dictionaries"
+    )
+
+    # 2. JSON 파일을 읽어 Python 딕셔너리로 변환한다.
+    raw = json.loads(
+        (directory / "sentiment_attributes.json")
+        .read_text(encoding="utf-8")
+    )
+
+    # 3. 최상위 사전 구조를 확인한다.
+    if not isinstance(raw, dict):
+        raise ValueError("감성 사전은 딕셔너리 형태여야 합니다.")
+
+    attributes = raw.get("attributes")
+
+    if not isinstance(attributes, dict):
+        raise ValueError("감성 사전에 attributes 항목이 필요합니다.")
+
+    # 4. 필수 평가 속성 12개가 등록되어 있는지 확인한다.
+    required_attributes = {
+        "맛",
+        "양",
+        "가격",
+        "식감",
+        "신선도",
+        "온도",
+        "조리 상태",
+        "서비스",
+        "분위기",
+        "청결",
+        "대기",
+        "공간",
+    }
+
+    missing = required_attributes - attributes.keys()
+
+    if missing:
+        raise ValueError(
+            f"누락된 평가 속성: {sorted(missing)}"
+        )
+
+    # 5. 각 속성에 필요한 항목을 정의한다.
+    term_fields = (
+        "attribute_terms",
+        "positive_terms",
+        "negative_terms",
+        "context_terms",
+    )
+
+    validated = {}
+
+    for attribute, rule in attributes.items():
+
+        # 각 속성의 정보는 딕셔너리 형태여야 한다.
+        if not isinstance(rule, dict):
+            raise ValueError(
+                f"{attribute}: 잘못된 속성 구조"
+            )
+
+        # 평가 대상은 메뉴, 매장 또는 둘 다여야 한다.
+        target = rule.get("target")
+
+        if target not in ("menu", "place", "both"):
+            raise ValueError(
+                f"{attribute}: 잘못된 평가 대상"
+            )
+
+        prepared_terms = {}
+
+        # 6. 표현 목록의 자료형과 내용을 검증한다.
+        for field in term_fields:
+
+            terms = rule.get(field)
+
+            if not isinstance(terms, list):
+                raise ValueError(
+                    f"{attribute}: {field}는 리스트여야 합니다."
+                )
+
+            if any(
+                not isinstance(term, str) or not term.strip()
+                for term in terms
+            ):
+                raise ValueError(
+                    f"{attribute}: {field}에 잘못된 표현이 있습니다."
+                )
+
+            # 표기를 정리하고 중복 표현을 제거한다.
+            prepared_terms[field] = list(dict.fromkeys(
+                normalize(term)
+                for term in terms
+            ))
+
+        # 7. 동일한 표현이 서로 다른 감성으로 등록됐는지 확인한다.
+        positive = set(prepared_terms["positive_terms"])
+        negative = set(prepared_terms["negative_terms"])
+        context = set(prepared_terms["context_terms"])
+
+        conflicts = (
+            (positive & negative)
+            | (positive & context)
+            | (negative & context)
+        )
+
+        if conflicts:
+            raise ValueError(
+                f"{attribute}: 감성 분류가 중복된 표현 "
+                f"{sorted(conflicts)}"
+            )
+
+        # 8. 검증이 완료된 속성 정보를 저장한다.
+        validated[attribute] = {
+            "target": target,
+            "attribute_terms": prepared_terms["attribute_terms"],
+            "positive_terms": prepared_terms["positive_terms"],
+            "negative_terms": prepared_terms["negative_terms"],
+            "context_terms": prepared_terms["context_terms"],
+        }
+
+    return validated
