@@ -4,11 +4,11 @@ from decimal import Decimal
 from types import SimpleNamespace
 import unittest
 
-from src.query_preprocessing import ReviewConditionAssessment, extract_excluded_menus, extract_query_limits, preprocess_query
-from src.query_preprocessing.candidate_filters import eligible_place_ids
-from src.query_preprocessing.constraints import inspect_query_limits
-from src.query_preprocessing.menus import analyze_menu_query
-from src.query_preprocessing.search_adapter import _menu_conditions, _review_assessments
+from app.rag.query import ReviewConditionAssessment, extract_excluded_menus, extract_query_limits, preprocess_query
+from app.rag.query.candidate_filters import eligible_place_ids
+from app.rag.query.constraints import inspect_query_limits
+from app.rag.query.menus import analyze_menu_query
+from app.rag.query.search_adapter import _menu_conditions, _review_assessments
 
 
 class QueryPreprocessingTests(unittest.TestCase):

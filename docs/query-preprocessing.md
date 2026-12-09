@@ -1,14 +1,14 @@
 # 사용자 입력 전처리
 
-`from src.query_preprocessing import preprocess_query`로 가져올 수 있다. 이 함수는 검색 입력 초안과 공통으로 쓰는 `raw_query`, `expanded_keywords`, `purpose_tags`를 반환한다. 원문은 그대로 보존하고, 표현을 찾을 때만 문자 형태와 공백을 정규화한다.
+`from app.rag.query import preprocess_query`로 가져올 수 있다. 이 함수는 검색 입력 초안과 공통으로 쓰는 `raw_query`, `expanded_keywords`, `purpose_tags`를 반환한다. 원문은 그대로 보존하고, 표현을 찾을 때만 문자 형태와 공백을 정규화한다.
 
 | 파일 | 역할 |
 |---|---|
-| [`pipeline.py`](../src/query_preprocessing/pipeline.py) | 입력을 검사하고 검색에 전달할 결과를 조립 |
-| [`matching.py`](../src/query_preprocessing/matching.py) | 문자와 공백 정규화, 표현 일치 및 제외 표현 확인 |
-| [`menus.py`](../src/query_preprocessing/menus.py) | 메뉴 이름·별칭 인식과 검색어 확장 |
-| [`purposes.py`](../src/query_preprocessing/purposes.py) | 방문 목적 태그와 관련 검색어 생성 |
-| [`constraints.py`](../src/query_preprocessing/constraints.py) | 명시적인 가격·거리 한계를 원·미터 단위로 추출 |
+| [`pipeline.py`](../app/rag/query/pipeline.py) | 입력을 검사하고 검색에 전달할 결과를 조립 |
+| [`matching.py`](../app/rag/query/matching.py) | 문자와 공백 정규화, 표현 일치 및 제외 표현 확인 |
+| [`menus.py`](../app/rag/query/menus.py) | 메뉴 이름·별칭 인식과 검색어 확장 |
+| [`purposes.py`](../app/rag/query/purposes.py) | 방문 목적 태그와 관련 검색어 생성 |
+| [`constraints.py`](../app/rag/query/constraints.py) | 명시적인 가격·거리 한계를 원·미터 단위로 추출 |
 
 메뉴 이름과 별칭은 호출할 때 전달한다. 데이터에 새 메뉴가 생기면 같은 처리 규칙으로 인식한다. 방문 목적 표현에도 기본 사전이 있으며, 팀의 공통 표현 목록이 정해지면 호출할 때 교체할 수 있다. 사전에 매칭되는 표현이 없을 때도 원문을 넘겨 검색에서 사용할 수 있다.
 
@@ -34,7 +34,7 @@
 검색 모듈을 함께 실행하는 환경에서는 `build_search_query()`로 원문, 확장어, 방문 목적 태그를 `SearchQueryInput`으로 만들 수 있다. 검색 모듈을 가져오는 시점은 함수 호출 시다.
 
 ```python
-from src.query_preprocessing import build_search_query
+from app.rag.query import build_search_query
 
 request = build_search_query("혼자 아아 마실 곳", menu_aliases={"아이스 아메리카노": ("아아",)})
 candidates, context = engine.search_and_build_context(request)
