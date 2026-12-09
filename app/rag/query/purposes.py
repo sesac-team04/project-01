@@ -21,7 +21,7 @@ _FACILITIES = {
     "짧은 대기": ("웨이팅이 짧은", "대기가 짧은", "웨이팅 없는", "대기 없는"),
 }
 _ABSENCE = re.compile(r"\s*없(?:는|어야)(?![가-힣])")
-_PURPOSE_SUFFIXES = ("할", "하기", "하는", "하려고", *PARTICLES)
+_PURPOSE_SUFFIXES = ("할", "하기", "하는", "하려고", "의", *PARTICLES)
 
 
 @dataclass
@@ -37,12 +37,14 @@ def analyze_purposes(
     query: str,
     purpose_terms: Mapping[str, Iterable[str]] | None,
     direct_purpose_terms: Mapping[str, Iterable[str]] | None = None,
+    preference_terms: Mapping[str, Iterable[str]] | None = None,
 ) -> PurposeAnalysis:
     purposes = DEFAULT_PURPOSE_TERMS if purpose_terms is None else purpose_terms
     direct_purpose_terms = direct_purpose_terms or {}
+    preferences = {**_PREFERENCES, **(preference_terms or {})}
     vocabulary = dict.fromkeys(
         normalize(term)
-        for groups in (purposes, direct_purpose_terms, _PREFERENCES, _FACILITIES)
+        for groups in (purposes, direct_purpose_terms, preferences, _FACILITIES)
         for label, expressions in groups.items()
         for term in (label, *expressions)
         if normalize(term)
@@ -80,8 +82,8 @@ def analyze_purposes(
             tags.append(label)
             direct.extend(term for term in (*terms, *direct_terms) if term in matched)
             inferred.extend(term for term in terms if term not in direct_terms and term not in excluded)
-    for label, expressions in _PREFERENCES.items():
-        terms = (label, *expressions)
+    for label, expressions in preferences.items():
+        terms = tuple(map(normalize, (label, *expressions)))
         if matched.intersection(terms):
             direct.extend(term for term in terms if term in matched)
             inferred.extend(term for term in terms if term not in excluded)
@@ -101,6 +103,7 @@ def visit_purposes(
     query: str,
     purpose_terms: Mapping[str, Iterable[str]] | None,
     direct_purpose_terms: Mapping[str, Iterable[str]] | None = None,
+    preference_terms: Mapping[str, Iterable[str]] | None = None,
 ) -> tuple[list[str], list[str]]:
-    analysis = analyze_purposes(query, purpose_terms, direct_purpose_terms)
+    analysis = analyze_purposes(query, purpose_terms, direct_purpose_terms, preference_terms)
     return analysis.tags, list(dict.fromkeys((*analysis.inferred, *analysis.direct)))

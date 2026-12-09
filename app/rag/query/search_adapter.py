@@ -61,6 +61,7 @@ def build_search_query(
     purpose_terms: Mapping[str, Iterable[str]] | None = None,
     menu_groups: Mapping[str, Iterable[str]] | None = None,
     direct_purpose_terms: Mapping[str, Iterable[str]] | None = None,
+    preference_terms: Mapping[str, Iterable[str]] | None = None,
 ) -> SearchQueryInput:
     """Pass the original query, expansion keywords, and purpose tags to search."""
     fields = preprocess_query(
@@ -70,6 +71,7 @@ def build_search_query(
         purpose_terms=purpose_terms,
         menu_groups=menu_groups,
         direct_purpose_terms=direct_purpose_terms,
+        preference_terms=preference_terms,
     )
     # Load the search dependency only when building a search request.
     from app.rag.documents import SearchQueryInput
@@ -121,6 +123,7 @@ def search_csv_with_report(
     required_review_conditions: Iterable[str] = (),
     purpose_terms: Mapping[str, Iterable[str]] | None = None,
     direct_purpose_terms: Mapping[str, Iterable[str]] | None = None,
+    preference_terms: Mapping[str, Iterable[str]] | None = None,
 ) -> CsvSearchReport:
     """Return ranked matches and report request conditions that cannot be established."""
     from app.rag.csv_repository import InMemoryHybridSearchRepository
@@ -146,7 +149,7 @@ def search_csv_with_report(
     for start, end in zip(starts, ends):
         text = normalized[start:end]
         menu = full_menu if not separators else analyze_menu_query(text, names, aliases, groups)
-        purpose = analyze_purposes(text, purpose_terms, direct_purpose_terms)
+        purpose = analyze_purposes(text, purpose_terms, direct_purpose_terms, preference_terms)
         located, unsupported = inspect_query_limits(text, origin_context=normalized[:start])
         conditions, unscoped = _menu_conditions(menu, located, text)
         issues.extend((*unsupported, *unscoped))

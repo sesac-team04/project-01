@@ -57,7 +57,6 @@ def _match_menu_terms(
     groups = menu_groups or {}
     groups_in_query = {group for group in groups if group and group in query}
     terms_in_query.update(groups_in_query)
-    specific_names = {name for members in groups.values() for name in members if name in menu_terms}
     matches = [match for term in terms_in_query for match in mention_matches(query, term, _MENU_SUFFIXES)]
     store_clauses = {
         match.end(): clause
@@ -76,11 +75,10 @@ def _match_menu_terms(
         if any(start <= match.start() and match.end("term") <= clause.end()
                for start, clause in store_clauses.items()):
             continue
-        # A shorter name inside an explicit child menu is not a separate request.
+        # A shorter name inside a recognized menu is not a separate request.
         if any(
             other.start() <= match.start() and match.end("term") <= other.end("term")
             and len(other["term"]) > len(match["term"])
-            and (other["term"] in specific_names or match["term"] in groups_in_query)
             for other in matches
         ):
             continue

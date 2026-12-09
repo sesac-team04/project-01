@@ -4,7 +4,10 @@ from decimal import Decimal
 from types import SimpleNamespace
 import unittest
 
-from app.rag.query import ReviewConditionAssessment, extract_excluded_menus, extract_query_limits, preprocess_query
+from app.rag.query import (
+    ReviewConditionAssessment, build_search_query, extract_excluded_menus, extract_query_limits,
+    load_query_dictionaries, preprocess_query,
+)
 from app.rag.query.candidate_filters import eligible_place_ids
 from app.rag.query.constraints import inspect_query_limits
 from app.rag.query.menus import analyze_menu_query
@@ -12,6 +15,64 @@ from app.rag.query.search_adapter import _menu_conditions, _review_assessments
 
 
 class QueryPreprocessingTests(unittest.TestCase):
+    def test_catalog_spelling_aliases_are_derived_across_menu_types(self):
+        names = (
+            "참치 김밥", "참치김밥", "참치 포케", "참치", "김밥",
+            "해물 순두부찌개", "해물순두부찌개", "순두부찌개",
+            "고르곤졸라 피자", "고르곤졸라피자", "불고기피자", "자몽 에이드", "자몽에이드", "에이드",
+            "레몬에이드", "치킨 가라아게(소)", "치킨가라아게(대)",
+            "김치우동", "김치 우동", "어묵우동",
+        )
+        settings = load_query_dictionaries(names)
+        for query, other in (
+            ("참치 김밥을 파는 곳", "참치김밥"),
+            ("해물순두부찌개 먹을 곳", "해물 순두부찌개"),
+            ("고르곤졸라 피자 먹을 곳", "고르곤졸라피자"),
+            ("자몽 에이드 마실 곳", "자몽에이드"),
+        ):
+            with self.subTest(query=query):
+                result = preprocess_query(query, menu_names=names, **settings)
+                self.assertEqual(len(result["expanded_keywords"]), 2)
+                self.assertIn(other, result["expanded_keywords"])
+
+        specific = preprocess_query("김치 우동 먹을 곳", menu_names=names, **settings)
+        self.assertEqual(set(specific["expanded_keywords"]), {"김치우동", "김치 우동"})
+        broad = preprocess_query("우동 먹을 곳", menu_names=names, **settings)
+        self.assertEqual(set(broad["expanded_keywords"]), {"김치우동", "김치 우동", "어묵우동"})
+        sized = preprocess_query("치킨 가라아게(소) 먹을 곳", menu_names=names, **settings)
+        self.assertEqual(sized["expanded_keywords"], ["치킨 가라아게(소)"])
+
+    def test_catalog_dictionary_keeps_temperature_and_menu_specificity(self):
+        settings = load_query_dictionaries()
+        coffee = preprocess_query(
+            "아아 마실 곳", menu_names=("아메리카노", "아메리카노 (HOT)", "복숭아아이스티"), **settings,
+        )
+        self.assertIn("아이스 아메리카노", coffee["expanded_keywords"])
+        self.assertTrue({"아메리카노", "아메리카노 (hot)", "복숭아아이스티"}.isdisjoint(coffee["expanded_keywords"]))
+
+        menus = {"menu_names": ("초밥", "연어초밥", "광어초밥 10p"), **settings}
+        broad = preprocess_query("초밥 먹을 곳", **menus)
+        self.assertEqual(set(broad["expanded_keywords"]), {"초밥", "연어초밥", "광어초밥 10p"})
+        narrow = preprocess_query("연어초밥 먹을 곳", **menus)
+        self.assertEqual(narrow["expanded_keywords"], ["연어초밥"])
+
+    def test_reviewed_expansion_does_not_infer_facilities_or_ambience(self):
+        settings = load_query_dictionaries()
+        party = build_search_query("단체 모임 할 곳", **settings)
+        self.assertEqual(party.purpose_tags, ["회식"])
+        self.assertTrue({"룸", "단체석"}.isdisjoint(party.expanded_keywords))
+        room = build_search_query("단체석 말고 룸이 있는 곳", **settings)
+        self.assertEqual(room.purpose_tags, [])
+        self.assertEqual(room.expanded_keywords, ["룸"])
+
+        anniversary = build_search_query("기념일 식사할 곳", **settings)
+        self.assertEqual(anniversary.purpose_tags, ["기념일"])
+        self.assertNotIn("아늑한 분위기", anniversary.expanded_keywords)
+        self.assertNotIn("기념일 식사", build_search_query("기념일에 갈 곳", **settings).expanded_keywords)
+        quiet = build_search_query("조용한 분위기의 식당", **settings)
+        self.assertEqual(quiet.purpose_tags, [])
+        self.assertIn("대화하기 좋", quiet.expanded_keywords)
+
     def test_aliases_expand_to_catalog_name(self):
         result = preprocess_query(
             "그린  커리 먹을 곳", menu_aliases={"태국식 그린 카레": ("그린 커리",)}
