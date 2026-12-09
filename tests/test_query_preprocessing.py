@@ -57,35 +57,118 @@ class QueryPreprocessingTests(unittest.TestCase):
         self.assertEqual(sized["expanded_keywords"], ["치킨 가라아게(소)"])
 
     def test_catalog_dictionary_keeps_temperature_and_menu_specificity(self):
-        settings = load_query_dictionaries()
-        coffee = preprocess_query(
-            "아아 마실 곳", menu_names=("아메리카노", "아메리카노 (HOT)", "복숭아아이스티"), **settings,
+
+        # 커피 메뉴의 온도 조건이 유지되는지 검증
+        coffee_names = (
+            "아메리카노",
+            "아메리카노 (HOT)",
+            "복숭아아이스티",
         )
-        self.assertIn("아이스 아메리카노", coffee["expanded_keywords"])
-        self.assertTrue({"아메리카노", "아메리카노 (hot)", "복숭아아이스티"}.isdisjoint(coffee["expanded_keywords"]))
 
-        menus = {"menu_names": ("초밥", "연어초밥", "광어초밥 10p"), **settings}
+        coffee_settings = load_query_dictionaries(coffee_names)
+
+        coffee = preprocess_query(
+            "아아 마실 곳",
+            menu_names=coffee_names,
+            **coffee_settings,
+        )
+
+        self.assertIn(
+            "아이스 아메리카노",
+            coffee["expanded_keywords"],
+        )
+
+        self.assertTrue(
+            {
+                "아메리카노",
+                "아메리카노 (hot)",
+                "복숭아아이스티",
+            }.isdisjoint(coffee["expanded_keywords"])
+        )
+
+        # 실제 등록 메뉴를 기준으로 메뉴군 구성
+        sushi_names = (
+            "초밥",
+            "연어초밥",
+            "광어초밥 10p",
+        )
+
+        sushi_settings = load_query_dictionaries(sushi_names)
+
+        menus = {
+            "menu_names": sushi_names,
+            **sushi_settings,
+        }
+
+        # 상위 메뉴군 검색
         broad = preprocess_query("초밥 먹을 곳", **menus)
-        self.assertEqual(set(broad["expanded_keywords"]), {"초밥", "연어초밥", "광어초밥 10p"})
+
+        self.assertEqual(
+            set(broad["expanded_keywords"]),
+            {"초밥", "연어초밥", "광어초밥 10p"},
+        )
+
+        # 구체적인 메뉴 검색
         narrow = preprocess_query("연어초밥 먹을 곳", **menus)
-        self.assertEqual(narrow["expanded_keywords"], ["연어초밥"])
 
-    def test_reviewed_expansion_does_not_infer_facilities_or_ambience(self):
+        self.assertEqual(
+            narrow["expanded_keywords"],
+            ["연어초밥"],
+        )
+
+    def test_reviewed_expansion_distinguishes_preferences_and_facilities(self):
+
+        from app.rag.query.purposes import analyze_purposes
+
         settings = load_query_dictionaries()
-        party = build_search_query("단체 모임 할 곳", **settings)
-        self.assertEqual(party.purpose_tags, ["회식"])
-        self.assertTrue({"룸", "단체석"}.isdisjoint(party.expanded_keywords))
-        room = build_search_query("단체석 말고 룸이 있는 곳", **settings)
-        self.assertEqual(room.purpose_tags, [])
-        self.assertEqual(room.expanded_keywords, ["룸"])
 
-        anniversary = build_search_query("기념일 식사할 곳", **settings)
-        self.assertEqual(anniversary.purpose_tags, ["기념일"])
-        self.assertNotIn("아늑한 분위기", anniversary.expanded_keywords)
-        self.assertNotIn("기념일 식사", build_search_query("기념일에 갈 곳", **settings).expanded_keywords)
-        quiet = build_search_query("조용한 분위기의 식당", **settings)
-        self.assertEqual(quiet.purpose_tags, [])
-        self.assertIn("대화하기 좋", quiet.expanded_keywords)
+        def analyze(query):
+            return analyze_purposes(
+                query,
+                settings["purpose_terms"],
+                settings["direct_purpose_terms"],
+                settings["preference_terms"],
+                settings["facility_terms"],
+            )
+
+        # 단체 모임과 회식을 별도로 분류한다.
+        party = analyze("단체 모임 할 곳")
+
+        self.assertEqual(party.tags, ["단체 모임"])
+        self.assertIn("넓은 공간", party.inferred_preferences)
+        self.assertEqual(party.required_evidence, ())
+
+        company = analyze("회식할 곳")
+
+        self.assertEqual(company.tags, ["회식"])
+        self.assertEqual(company.required_evidence, ())
+
+        # 직접 요청한 시설만 필수 조건으로 설정한다.
+        room = analyze("단체석 말고 룸이 있는 곳")
+
+        self.assertEqual(room.tags, [])
+        self.assertIn("룸", room.required_evidence)
+        self.assertNotIn("단체석", room.required_evidence)
+
+        # 기념일에 적합한 분위기를 선호 조건으로 추론한다.
+        anniversary = analyze("기념일 식사할 곳")
+
+        self.assertEqual(anniversary.tags, ["기념일"])
+        self.assertIn(
+            "좋은 분위기",
+            anniversary.inferred_preferences,
+        )
+        self.assertEqual(anniversary.required_evidence, ())
+
+        # 사용자가 직접 요청한 선호 조건을 구분한다.
+        quiet = analyze("조용한 분위기의 식당")
+
+        self.assertEqual(quiet.tags, [])
+        self.assertIn(
+            "조용한 분위기",
+            quiet.direct_preferences,
+        )
+        self.assertEqual(quiet.required_evidence, ())
 
     def test_aliases_expand_to_catalog_name(self):
         result = preprocess_query(
@@ -167,27 +250,84 @@ class QueryPreprocessingTests(unittest.TestCase):
         )
 
     def test_disliked_purpose_does_not_create_tag(self):
-        result = preprocess_query("혼자 먹기 싫어서 단체 모임 할 곳")
-        self.assertEqual(result["purpose_tags"], ["회식"])
-        self.assertNotIn("혼밥", result["expanded_keywords"])
+
+        result = preprocess_query(
+            "혼자 먹기 싫어서 단체 모임 할 곳"
+        )
+
+        self.assertEqual(
+            result["purpose_tags"],
+            ["단체 모임"],
+        )
+
+        self.assertNotIn(
+            "혼밥",
+            result["expanded_keywords"],
+        )
+
+        self.assertNotIn(
+            "회식",
+            result["purpose_tags"],
+        )
 
     def test_room_keyword_requires_a_direct_request_in_default_purposes(self):
-        for query in ("단체 모임 할 곳", "룸 말고 단체 모임"):
+
+        for query in (
+            "단체 모임 할 곳",
+            "룸 말고 단체 모임",
+        ):
+
             with self.subTest(query=query):
+
                 result = preprocess_query(query)
-                self.assertEqual(result["purpose_tags"], ["회식"])
-                self.assertEqual(result["expanded_keywords"], ["회식", "단체 모임", "단체석"])
+
+                self.assertEqual(
+                    result["purpose_tags"],
+                    ["단체 모임"],
+                )
+
+                self.assertIn(
+                    "단체 모임",
+                    result["expanded_keywords"],
+                )
+
+                # 요청하지 않은 시설을 자동으로 추가하지 않는다.
+                self.assertNotIn(
+                    "룸",
+                    result["expanded_keywords"],
+                )
+
+                self.assertNotIn(
+                    "단체석",
+                    result["expanded_keywords"],
+                )
+
+        # 시설을 직접 요청한 경우
         direct = preprocess_query("룸 있는 곳")
+
         self.assertEqual(direct["purpose_tags"], [])
         self.assertIn("룸", direct["expanded_keywords"])
-        self.assertEqual(preprocess_query("라거룸 가고 싶어요")["expanded_keywords"], [])
-        custom = preprocess_query("단체 모임 할 곳", purpose_terms={"회식": ("단체 모임", "룸")})
+
+        # 상호명 내부의 표현은 시설로 판단하지 않는다.
+        self.assertEqual(
+            preprocess_query("라거룸 가고 싶어요")["expanded_keywords"],
+            [],
+        )
+
+        # 기존 사용자 정의 사전과의 호환성 유지
+        custom = preprocess_query(
+            "단체 모임 할 곳",
+            purpose_terms={
+                "회식": ("단체 모임", "룸"),
+            },
+        )
+
         self.assertIn("룸", custom["expanded_keywords"])
 
     def test_excluded_purpose_terms_do_not_reappear_in_expansion(self):
         self.assertEqual(preprocess_query("단체석 말고 룸이 있는 곳")["expanded_keywords"], ["룸"])
         result = preprocess_query("단체석은 필요 없어, 단체 모임 할 곳")
-        self.assertEqual(result["purpose_tags"], ["회식"])
+        self.assertEqual(result["purpose_tags"], ["단체 모임"])
         self.assertNotIn("단체석", result["expanded_keywords"])
         self.assertEqual(preprocess_query("가성비 좋은 곳")["purpose_tags"], [])
         self.assertEqual(preprocess_query("단체석 있는 곳")["purpose_tags"], [])
@@ -362,6 +502,478 @@ class QueryPreprocessingTests(unittest.TestCase):
                 self.assertEqual(extract_query_limits(query), [])
         limits = extract_query_limits("홍대입구역에서 750m 이내, 1만원 이하")
         self.assertEqual([(limit.kind, limit.value) for limit in limits], [("price_krw", 10000)])
+
+
+class ExpandedQueryTests(unittest.TestCase):
+
+    # --------------------------------------------------------
+    # 1. 메뉴 별칭 및 공통 표기 검증
+    # --------------------------------------------------------
+
+    def test_common_spelling_variants(self):
+
+        names = (
+            "모둠카츠",
+            "모듬카츠",
+            "계란말이",
+            "달걀말이",
+            "오리지널버거",
+            "오리지날버거",
+        )
+
+        settings = load_query_dictionaries(names)
+
+        cases = (
+            ("모둠카츠", {"모둠카츠", "모듬카츠"}),
+            ("계란말이", {"계란말이", "달걀말이"}),
+            ("오리지널버거", {"오리지널버거", "오리지날버거"}),
+        )
+
+        for query, expected in cases:
+
+            with self.subTest(query=query):
+
+                analysis = analyze_menu_query(
+                    query,
+                    names,
+                    settings["menu_aliases"],
+                    settings["menu_groups"],
+                )
+
+                actual = {
+                    name
+                    for mention in analysis.mentions
+                    for name in mention.names
+                }
+
+                self.assertEqual(actual, expected)
+
+
+    def test_aliases_do_not_create_unregistered_menus(self):
+
+        analysis = analyze_menu_query(
+            "돈까스",
+            ("돈가스",),
+            {
+                "돈가스": ("돈까스", "돈카츠"),
+                "돈까스": ("돈가스",),
+            },
+        )
+
+        self.assertEqual(
+            analysis.mentions[0].names,
+            frozenset({"돈가스"}),
+        )
+
+
+    def test_coffee_temperature_is_preserved(self):
+
+        names = (
+            "아이스 아메리카노",
+            "아메리카노",
+            "아메리카노 (HOT)",
+            "복숭아아이스티",
+        )
+
+        settings = load_query_dictionaries(names)
+
+        analysis = analyze_menu_query(
+            "아아 마실 곳",
+            names,
+            settings["menu_aliases"],
+            settings["menu_groups"],
+        )
+
+        self.assertEqual(
+            analysis.mentions[0].names,
+            frozenset({"아이스 아메리카노"}),
+        )
+
+
+    # --------------------------------------------------------
+    # 2. 메뉴군 포함·제외 규칙 검증
+    # --------------------------------------------------------
+
+    def test_menu_group_include_and_exclude_rules(self):
+
+        names = (
+            "연어초밥",
+            "광어초밥 10p",
+            "초밥소스",
+            "초밥 추가",
+            "우동",
+        )
+
+        settings = load_query_dictionaries(names)
+
+        self.assertEqual(
+            set(settings["menu_groups"]["초밥"]),
+            {"연어초밥", "광어초밥 10p"},
+        )
+
+
+    def test_specific_menu_does_not_expand_to_parent_group(self):
+
+        names = (
+            "연어초밥",
+            "광어초밥",
+            "참치초밥",
+        )
+
+        settings = load_query_dictionaries(names)
+
+        analysis = analyze_menu_query(
+            "연어초밥 먹을 곳",
+            names,
+            settings["menu_aliases"],
+            settings["menu_groups"],
+        )
+
+        self.assertEqual(
+            analysis.mentions[0].names,
+            frozenset({"연어초밥"}),
+        )
+
+
+    def test_group_excludes_unwanted_member(self):
+
+        names = (
+            "연어초밥",
+            "광어초밥",
+            "참치초밥",
+        )
+
+        settings = load_query_dictionaries(names)
+
+        analysis = analyze_menu_query(
+            "초밥 중 연어초밥 빼고",
+            names,
+            settings["menu_aliases"],
+            settings["menu_groups"],
+        )
+
+        self.assertEqual(
+            analysis.mentions[0].names,
+            frozenset({"광어초밥", "참치초밥"}),
+        )
+
+
+    def test_set_menu_can_belong_to_multiple_groups(self):
+
+        names = (
+            "돈까스 + 우동 세트",
+            "돈까스",
+            "우동",
+            "우동사리",
+        )
+
+        settings = load_query_dictionaries(names)
+
+        self.assertIn(
+            "돈까스 + 우동 세트",
+            settings["menu_groups"]["돈가스"],
+        )
+
+        self.assertIn(
+            "돈까스 + 우동 세트",
+            settings["menu_groups"]["우동"],
+        )
+
+        self.assertNotIn(
+            "우동사리",
+            settings["menu_groups"]["우동"],
+        )
+
+
+    # --------------------------------------------------------
+    # 3. 방문 목적 및 선호 조건 검증
+    # --------------------------------------------------------
+
+    def _analyze_purpose(self, query):
+
+        from app.rag.query.purposes import analyze_purposes
+
+        settings = load_query_dictionaries()
+
+        return analyze_purposes(
+            query,
+            settings["purpose_terms"],
+            settings["direct_purpose_terms"],
+            settings["preference_terms"],
+            settings["facility_terms"],
+        )
+
+
+    def test_visit_purpose(self):
+
+        cases = (
+            ("혼밥하기 좋은 곳", "혼밥"),
+            ("데이트할 곳", "데이트"),
+            ("가족 식사할 곳", "가족 식사"),
+            ("회식할 곳", "회식"),
+            ("단체 모임 할 곳", "단체 모임"),
+        )
+
+        for query, expected in cases:
+
+            with self.subTest(query=query):
+
+                analysis = self._analyze_purpose(query)
+
+                self.assertEqual(
+                    analysis.tags,
+                    [expected],
+                )
+
+
+    def test_direct_and_inferred_preferences(self):
+
+        analysis = self._analyze_purpose(
+            "조용한 데이트 장소"
+        )
+
+        self.assertIn(
+            "데이트",
+            analysis.tags,
+        )
+
+        self.assertIn(
+            "조용한 분위기",
+            analysis.direct_preferences,
+        )
+
+        self.assertIn(
+            "아늑한 분위기",
+            analysis.inferred_preferences,
+        )
+
+        self.assertNotIn(
+            "조용한 분위기",
+            analysis.inferred_preferences,
+        )
+
+
+    def test_purpose_does_not_infer_required_facilities(self):
+
+        for query in ("데이트할 곳", "회식할 곳", "가족 식사"):
+
+            with self.subTest(query=query):
+
+                analysis = self._analyze_purpose(query)
+
+                self.assertEqual(
+                    analysis.required_evidence,
+                    (),
+                )
+
+
+    def test_excluded_purpose(self):
+
+        analysis = self._analyze_purpose(
+            "데이트 말고 혼밥"
+        )
+
+        self.assertEqual(
+            analysis.tags,
+            ["혼밥"],
+        )
+
+
+    # --------------------------------------------------------
+    # 4. 필수 시설 및 조건 해제 검증
+    # --------------------------------------------------------
+
+    def test_explicit_facility_requirements(self):
+
+        cases = (
+            ("주차 가능한 곳", "주차"),
+            ("예약 가능한 곳", "예약"),
+            ("단체석 있는 곳", "단체석"),
+            ("개별 룸 있는 곳", "룸"),
+            ("유아 의자 있는 곳", "아기 의자"),
+            ("유모차 출입 가능한 곳", "유모차 출입"),
+            ("무단차 출입 가능한 곳", "계단 없는 출입"),
+        )
+
+        for query, expected in cases:
+
+            with self.subTest(query=query):
+
+                analysis = self._analyze_purpose(query)
+
+                self.assertIn(
+                    expected,
+                    analysis.required_evidence,
+                )
+
+
+    def test_optional_facilities(self):
+
+        cases = (
+            "주차 없어도 괜찮아",
+            "룸이 없어도 괜찮아",
+            "단체석은 필요 없어",
+        )
+
+        for query in cases:
+
+            with self.subTest(query=query):
+
+                analysis = self._analyze_purpose(query)
+
+                self.assertEqual(
+                    analysis.required_evidence,
+                    (),
+                )
+
+
+    def test_excluding_places_without_parking(self):
+
+        analysis = self._analyze_purpose(
+            "주차 안 되는 곳 제외"
+        )
+
+        self.assertIn(
+            "주차",
+            analysis.required_evidence,
+        )
+
+        self.assertNotIn(
+            "주차 없음",
+            analysis.required_evidence,
+        )
+
+
+    def test_negative_facility_requirement(self):
+
+        analysis = self._analyze_purpose(
+            "주차장이 없는 곳"
+        )
+
+        self.assertIn(
+            "주차 없음",
+            analysis.required_evidence,
+        )
+
+
+    # --------------------------------------------------------
+    # 5. 긍정·부정 리뷰 근거 검증
+    # --------------------------------------------------------
+
+    def test_positive_and_negative_review_evidence(self):
+
+        from app.rag.query.matching import find_review_evidence
+
+        positive_terms = (
+            "조용한",
+            "대화하기 좋",
+        )
+
+        negative_terms = (
+            "시끄러웠",
+            "대화하기 어려",
+            "대화하기 좋지 않",
+        )
+
+        cases = (
+            ("조용한 매장이었어요.", True, False),
+            ("대화하기 좋았어요.", True, False),
+            ("매장이 너무 시끄러웠어요.", False, True),
+            ("대화하기 좋지 않았어요.", False, True),
+            ("음식이 맛있었어요.", False, False),
+            ("조용한 편인데 저녁에는 시끄러웠어요.", True, True),
+        )
+
+        for text, positive, negative in cases:
+
+            with self.subTest(text=text):
+
+                result = find_review_evidence(
+                    text,
+                    positive_terms,
+                    negative_terms,
+                )
+
+                self.assertEqual(
+                    bool(result["positive"]),
+                    positive,
+                )
+
+                self.assertEqual(
+                    bool(result["negative"]),
+                    negative,
+                )
+
+
+    def test_review_expectation_is_not_actual_evidence(self):
+
+        from app.rag.query.matching import find_review_evidence
+
+        for text in (
+            "조용한 분위기를 생각하고 방문했어요.",
+            "조용할 줄 알았어요.",
+            "조용한 분위기는 아니었어요.",
+        ):
+
+            with self.subTest(text=text):
+
+                result = find_review_evidence(
+                    text,
+                    ("조용한 분위기", "조용할"),
+                    (),
+                )
+
+                self.assertFalse(result["positive"])
+
+
+    # --------------------------------------------------------
+    # 6. 필수 조건의 최종 판단 검증
+    # --------------------------------------------------------
+
+    def test_dictionary_condition_assessment(self):
+
+        from app.rag.query.search_adapter import (
+            _assess_dictionary_condition,
+        )
+
+        positive = [
+            SimpleNamespace(review_key="positive-1")
+        ]
+
+        negative = [
+            SimpleNamespace(review_key="negative-1")
+        ]
+
+        cases = (
+            (positive, [], "충족"),
+            ([], negative, "미충족"),
+            (positive, negative, "확인 불가"),
+            ([], [], "확인 불가"),
+        )
+
+        for positive_reviews, negative_reviews, expected in cases:
+
+            with self.subTest(expected=expected):
+
+                result = _assess_dictionary_condition(
+                    positive_reviews,
+                    negative_reviews,
+                )
+
+                self.assertEqual(
+                    result.status,
+                    expected,
+                )
+
+        result = _assess_dictionary_condition(
+            positive,
+            [],
+        )
+
+        self.assertEqual(
+            result.review_keys,
+            ("positive-1",),
+        )
 
 
 if __name__ == "__main__":

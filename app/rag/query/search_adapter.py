@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Literal
 
 from .candidate_filters import MenuCondition, eligible_place_ids
 from .constraints import LocatedLimit, QueryLimit, inspect_query_limits
-from .matching import normalize
+from .matching import normalize, find_review_evidence
+from .dictionaries import PurposeRule, EvidenceRule
 from .menus import MenuAnalysis, analyze_menu_query
 from .pipeline import preprocess_query
 from .purposes import PurposeAnalysis, analyze_purposes
@@ -62,12 +63,14 @@ def build_search_query(
     *,
     menu_names: Iterable[str] = (),
     menu_aliases: Mapping[str, Iterable[str]] | None = None,
-    purpose_terms: Mapping[str, Iterable[str]] | None = None,
+    purpose_terms: Mapping[str, PurposeRule | Iterable[str]] | None = None,
     menu_groups: Mapping[str, Iterable[str]] | None = None,
     direct_purpose_terms: Mapping[str, Iterable[str]] | None = None,
-    preference_terms: Mapping[str, Iterable[str]] | None = None,
+    preference_terms: Mapping[str, EvidenceRule | Iterable[str]] | None = None,
+    facility_terms: Mapping[str, EvidenceRule | Iterable[str]] | None = None,
 ) -> SearchQueryInput:
-    """Pass the original query, expansion keywords, and purpose tags to search."""
+    """사용자 입력을 실제 검색 요청으로 변환한다."""
+
     fields = preprocess_query(
         query,
         menu_names=menu_names,
@@ -76,8 +79,9 @@ def build_search_query(
         menu_groups=menu_groups,
         direct_purpose_terms=direct_purpose_terms,
         preference_terms=preference_terms,
+        facility_terms=facility_terms,
     )
-    # Load the search dependency only when building a search request.
+
     from app.rag.documents import SearchQueryInput
 
     return SearchQueryInput(**fields)
@@ -123,116 +127,524 @@ def search_csv_with_report(
     menus_by_place: Mapping[str, Sequence[tuple[str, str | None]]],
     menu_aliases: Mapping[str, Iterable[str]] | None = None,
     menu_groups: Mapping[str, Iterable[str]] | None = None,
-    assess_review: Callable[[str, HybridSearchCandidate], ReviewConditionAssessment] | None = None,
+    assess_review: Callable[
+        [str, HybridSearchCandidate],
+        ReviewConditionAssessment
+    ] | None = None,
     required_review_conditions: Iterable[str] = (),
-    purpose_terms: Mapping[str, Iterable[str]] | None = None,
+    purpose_terms: Mapping[str, PurposeRule | Iterable[str]] | None = None,
     direct_purpose_terms: Mapping[str, Iterable[str]] | None = None,
-    preference_terms: Mapping[str, Iterable[str]] | None = None,
+    preference_terms: Mapping[str, EvidenceRule | Iterable[str]] | None = None,
+    facility_terms: Mapping[str, EvidenceRule | Iterable[str]] | None = None,
 ) -> CsvSearchReport:
-    """Return ranked matches and report request conditions that cannot be established."""
+    """검색 조건을 분석하고 조건에 맞는 음식점과 리뷰 근거를 반환한다."""
+
     from app.rag.csv_repository import InMemoryHybridSearchRepository
     from app.rag.documents import SearchContextPayload, SearchQueryInput
 
+    # --------------------------------------------------------
+    # 1. 사용자 입력 정규화 및 검색 사전 준비
+    # --------------------------------------------------------
+
     normalized = normalize(query)
+
     if not normalized:
         raise ValueError("검색어를 입력해 주세요.")
-    names = tuple(dict.fromkeys(name for rows in menus_by_place.values() for name, _ in rows))
-    aliases = {name: tuple(terms) for name, terms in (menu_aliases or {}).items()}
-    groups = {name: tuple(terms) for name, terms in (menu_groups or {}).items()}
+
+    names = tuple(dict.fromkeys(
+        name
+        for rows in menus_by_place.values()
+        for name, _ in rows
+    ))
+
+    aliases = {
+        name: tuple(terms)
+        for name, terms in (menu_aliases or {}).items()
+    }
+
+    groups = {
+        name: tuple(terms)
+        for name, terms in (menu_groups or {}).items()
+    }
+
     additional_evidence = tuple(required_review_conditions)
-    full_menu = analyze_menu_query(normalized, names, aliases, groups)
-    separators = {m.span() for m in _OR.finditer(full_menu.ranking_text)}
+
+    full_menu = analyze_menu_query(
+        normalized,
+        names,
+        aliases,
+        groups,
+    )
+
+    # --------------------------------------------------------
+    # 2. OR 조건에 따른 검색 문장 분리
+    # --------------------------------------------------------
+
+    # 예: 초밥 또는 라멘
+    separators = {
+        match.span()
+        for match in _OR.finditer(full_menu.ranking_text)
+    }
+
+    # 예: 초밥이나 라멘
     for mention in full_menu.mentions:
-        marker = _ATTACHED_OR.match(normalized, mention.end)
-        if marker and any(other.start >= marker.end() for other in full_menu.mentions):
+
+        marker = _ATTACHED_OR.match(
+            normalized,
+            mention.end,
+        )
+
+        if marker and any(
+            other.start >= marker.end()
+            for other in full_menu.mentions
+        ):
             separators.add(marker.span())
-    starts = [0, *(end for _, end in sorted(separators))]
-    ends = [*(start for start, _ in sorted(separators)), len(normalized)]
+
+    starts = [
+        0,
+        *(end for _, end in sorted(separators)),
+    ]
+
+    ends = [
+        *(start for start, _ in sorted(separators)),
+        len(normalized),
+    ]
+
     plans = []
     issues = []
+
+    # --------------------------------------------------------
+    # 3. 검색 조건 분석 및 검색 계획 구성
+    # --------------------------------------------------------
+
     for start, end in zip(starts, ends):
+
         text = normalized[start:end]
-        menu = full_menu if not separators else analyze_menu_query(text, names, aliases, groups)
-        purpose = analyze_purposes(text, purpose_terms, direct_purpose_terms, preference_terms)
-        located, unsupported = inspect_query_limits(text, origin_context=normalized[:start])
-        conditions, unscoped = _menu_conditions(menu, located, text)
+
+        # 메뉴 조건 분석
+        menu = (
+            full_menu
+            if not separators
+            else analyze_menu_query(
+                text,
+                names,
+                aliases,
+                groups,
+            )
+        )
+
+        # 방문 목적, 선호 조건, 시설 조건 분석
+        purpose = analyze_purposes(
+            text,
+            purpose_terms,
+            direct_purpose_terms,
+            preference_terms,
+            facility_terms,
+        )
+
+        # 가격 및 거리 조건 분석
+        located, unsupported = inspect_query_limits(
+            text,
+            origin_context=normalized[:start],
+        )
+
+        conditions, unscoped = _menu_conditions(
+            menu,
+            located,
+            text,
+        )
+
         issues.extend((*unsupported, *unscoped))
-        plans.append(_SearchClause(text, menu, purpose, located, conditions))
+
+        plans.append(
+            _SearchClause(
+                text,
+                menu,
+                purpose,
+                located,
+                conditions,
+            )
+        )
+
+    # 여러 대안에 조건을 어떻게 적용할지 불분명한 경우
     if separators and (
         any(not plan.text.strip() for plan in plans)
         or len({bool(plan.limits) for plan in plans}) > 1
         or any(_AND.search(plan.text) for plan in plans)
-        or (any(plan.menu.mentions for plan in plans)
-            and any(not plan.menu.mentions and not plan.purpose.required_evidence for plan in plans))
+        or (
+            any(plan.menu.mentions for plan in plans)
+            and any(
+                not plan.menu.mentions
+                and not plan.purpose.required_evidence
+                for plan in plans
+            )
+        )
     ):
-        issues.append("여러 대안에서 조건의 적용 범위를 확인할 수 없습니다.")
+        issues.append(
+            "여러 대안에서 조건의 적용 범위를 확인할 수 없습니다."
+        )
+
     if issues:
-        return CsvSearchReport([], SearchContextPayload(query=query), tuple(dict.fromkeys(issues)), {})
+        return CsvSearchReport(
+            [],
+            SearchContextPayload(query=query),
+            tuple(dict.fromkeys(issues)),
+            {},
+        )
+
+    # --------------------------------------------------------
+    # 4. 검색 결과 저장 공간 준비
+    # --------------------------------------------------------
 
     candidates = {}
     cards = {}
     qualification_rank = {}
     assessments = {}
     missing = set()
+
+    # --------------------------------------------------------
+    # 5. 검색 계획별 음식점 검색
+    # --------------------------------------------------------
+
     for plan in plans:
-        menu, purpose = plan.menu, plan.purpose
+
+        menu = plan.menu
+        purpose = plan.purpose
+
+        # ----------------------------------------------------
+        # 5-1. 메뉴·가격·거리 필수 조건 적용
+        # ----------------------------------------------------
+
         allowed = eligible_place_ids(
             (doc.place_id for doc in engine.docs),
-            limits=(item.limit for item in plan.limits if item.limit.kind == "distance_m"),
-            campus_distances=campus_distances, menus_by_place=menus_by_place,
-            menu_conditions=plan.menu_conditions, excluded_place_menus=menu.store_exclusions,
+            limits=(
+                item.limit
+                for item in plan.limits
+                if item.limit.kind == "distance_m"
+            ),
+            campus_distances=campus_distances,
+            menus_by_place=menus_by_place,
+            menu_conditions=plan.menu_conditions,
+            excluded_place_menus=menu.store_exclusions,
         )
+
         filtered = InMemoryHybridSearchRepository(
-            [doc for doc in engine.docs if doc.place_id in allowed], engine.reviews_by_place
+            [
+                doc
+                for doc in engine.docs
+                if doc.place_id in allowed
+            ],
+            engine.reviews_by_place,
         )
+
+        # ----------------------------------------------------
+        # 5-2. 제외 표현 제거 및 검색 요청 구성
+        # ----------------------------------------------------
+
         ranking_text = list(menu.ranking_text)
+
         for start, end in purpose.excluded_spans:
             ranking_text[start:end] = " " * (end - start)
+
         semantic = "".join(ranking_text).strip() or " "
-        direct = SearchQueryInput(raw_query=semantic, expanded_keywords=purpose.direct, top_k_places=30)
+
+        # 사용자가 직접 입력한 표현 중심의 검색
+        direct = SearchQueryInput(
+            raw_query=semantic,
+            expanded_keywords=purpose.direct,
+            top_k_places=30,
+        )
+
+        # 메뉴 별칭 및 관련 검색 표현을 확장한 검색
         expanded = direct.model_copy(update={
-            "expanded_keywords": list(dict.fromkeys((*purpose.direct, *menu.keywords, *purpose.inferred))),
+            "expanded_keywords": list(dict.fromkeys((
+                *purpose.direct,
+                *menu.keywords,
+                *purpose.inferred,
+            ))),
             "purpose_tags": purpose.tags,
         })
-        ordered = _rank_places(filtered, direct, expanded)
-        shortlist = InMemoryHybridSearchRepository(ordered, engine.reviews_by_place)
-        found, context = shortlist.search_and_build_context(expanded, max_cards=len(ordered))
-        by_id = {candidate.place.place_id: candidate for candidate in found}
-        context_cards = {card.place_id: card for card in context.cards}
+
+        # ----------------------------------------------------
+        # 5-3. 음식점 검색 및 초기 순위 결정
+        # ----------------------------------------------------
+
+        ordered = _rank_places(
+            filtered,
+            direct,
+            expanded,
+        )
+
+        shortlist = InMemoryHybridSearchRepository(
+            ordered,
+            engine.reviews_by_place,
+        )
+
+        found, context = shortlist.search_and_build_context(
+            expanded,
+            max_cards=len(ordered),
+        )
+
+        by_id = {
+            candidate.place.place_id: candidate
+            for candidate in found
+        }
+
+        context_cards = {
+            card.place_id: card
+            for card in context.cards
+        }
+
+        # ----------------------------------------------------
+        # 6. 음식점별 리뷰 분석 및 조건 검증
+        # ----------------------------------------------------
+
         for rank, doc in enumerate(ordered):
+
             candidate = by_id.get(doc.place_id)
+
             if candidate is None:
                 continue
-            reviews = _rank_reviews(shortlist, doc.place_id, direct, candidate.evidence_reviews)
-            review_conditions = tuple(dict.fromkeys((*purpose.required_evidence, *additional_evidence)))
-            if purpose.review_preferences:
-                supported = _preference_reviews(shortlist, doc.place_id, direct, purpose.review_preferences)
-                if not review_conditions:
-                    preferred_keys = {review.review_key for review in supported}
-                    reviews = [*supported, *(review for review in reviews if review.review_key not in preferred_keys)]
-                    reviews = reviews[:direct.evidence_per_place]
-                # A preference can improve rank without removing a candidate.
-                rank -= min(len(supported), 2) * 3
-            candidate = candidate.model_copy(update={"evidence_reviews": reviews})
-            verdicts = _review_assessments(candidate, review_conditions, assess_review)
+
+            # ------------------------------------------------
+            # 6-1. 관련 리뷰 검색 및 필수 조건 정리
+            # ------------------------------------------------
+
+            reviews = _rank_reviews(
+                shortlist,
+                doc.place_id,
+                direct,
+                candidate.evidence_reviews,
+            )
+
+            review_conditions = tuple(dict.fromkeys((
+                *purpose.required_evidence,
+                *additional_evidence,
+            )))
+
+            # ------------------------------------------------
+            # 6-2. 직접·간접 선호 조건의 검색 순위 반영
+            # ------------------------------------------------
+
+            supported_reviews = {}
+            preference_score = 0.0
+
+            for label, evidence in purpose.preference_evidence.items():
+
+                positive, negative = _condition_reviews(
+                    shortlist,
+                    doc.place_id,
+                    direct,
+                    evidence,
+                )
+
+                # 직접 요청한 조건에 더 높은 가중치를 부여한다.
+                weight = (
+                    3.0
+                    if label in purpose.direct_preferences
+                    else 1.0
+                )
+
+                # 긍정 근거만 존재하면 검색 순위를 높인다.
+                if positive and not negative:
+
+                    preference_score += weight
+
+                    for review in positive:
+                        supported_reviews.setdefault(
+                            review.review_key,
+                            review,
+                        )
+
+                # 부정 근거만 존재하면 검색 순위를 낮춘다.
+                elif negative and not positive:
+
+                    preference_score -= weight
+
+                # 긍정·부정 근거가 모두 있거나
+                # 근거가 없으면 순위를 조정하지 않는다.
+
+            # 검색 순위가 지나치게 변경되지 않도록 제한한다.
+            rank -= max(
+                -6.0,
+                min(preference_score, 6.0),
+            )
+
+            # 선호 조건을 뒷받침하는 리뷰를 추가한다.
+            if supported_reviews and not review_conditions:
+
+                reviews = [
+                    *supported_reviews.values(),
+                    *(
+                        review
+                        for review in reviews
+                        if review.review_key not in supported_reviews
+                    ),
+                ]
+
+                reviews = reviews[:direct.evidence_per_place]
+
+            # ------------------------------------------------
+            # 6-3. 필수 시설 조건의 리뷰 근거 확인
+            # ------------------------------------------------
+
+            dictionary_verdicts = {}
+            condition_reviews = {}
+
+            for condition in review_conditions:
+
+                evidence = purpose.facility_evidence.get(
+                    condition
+                )
+
+                if not evidence:
+                    continue
+
+                positive, negative = _condition_reviews(
+                    shortlist,
+                    doc.place_id,
+                    direct,
+                    evidence,
+                )
+
+                verdict = _assess_dictionary_condition(
+                    positive,
+                    negative,
+                )
+
+                dictionary_verdicts[condition] = verdict
+
+                # 필수 조건 판단에 사용한 리뷰를 저장한다.
+                for review in (*positive, *negative):
+
+                    condition_reviews.setdefault(
+                        review.review_key,
+                        review,
+                    )
+
+            # 필수 조건의 판단 근거를 검색 결과에 포함한다.
+            reviews = [
+                *condition_reviews.values(),
+                *(
+                    review
+                    for review in reviews
+                    if review.review_key not in condition_reviews
+                ),
+            ]
+
+            candidate = candidate.model_copy(update={
+                "evidence_reviews": reviews,
+            })
+
+            # 외부 검증 함수가 있으면 우선 사용한다.
+            if assess_review is not None:
+
+                verdicts = _review_assessments(
+                    candidate,
+                    review_conditions,
+                    assess_review,
+                )
+
+            # 외부 검증 함수가 없으면 사전 기반 결과를 사용한다.
+            else:
+
+                verdicts = {
+                    condition: dictionary_verdicts.get(
+                        condition,
+                        ReviewConditionAssessment("확인 불가"),
+                    )
+                    for condition in review_conditions
+                }
+
+            # ------------------------------------------------
+            # 6-4. 필수 조건 미충족 음식점 제외
+            # ------------------------------------------------
+
             if doc.place_id not in candidates:
-                assessments.setdefault(doc.place_id, {}).update(verdicts)
-            unresolved = [condition for condition, result in verdicts.items() if result.status != "충족"]
+
+                assessments.setdefault(
+                    doc.place_id,
+                    {},
+                ).update(verdicts)
+
+            unresolved = [
+                condition
+                for condition, result in verdicts.items()
+                if result.status != "충족"
+            ]
+
+            # 필수 조건을 충족하지 못했거나
+            # 충족 여부를 확인할 수 없는 음식점은 제외한다.
             if unresolved:
+
                 missing.update(unresolved)
+
                 continue
-            if rank < qualification_rank.get(doc.place_id, len(ordered)):
+
+            # ------------------------------------------------
+            # 6-5. 최종 후보 및 리뷰 근거 저장
+            # ------------------------------------------------
+
+            if rank < qualification_rank.get(
+                doc.place_id,
+                len(ordered),
+            ):
+
                 candidates[doc.place_id] = candidate
+
                 qualification_rank[doc.place_id] = rank
+
                 assessments[doc.place_id] = verdicts
+
                 if doc.place_id in context_cards:
-                    quotes = [f"[{review.visit_date or '날짜미상'}] {review.review_text}" for review in reviews]
-                    cards[doc.place_id] = context_cards[doc.place_id].model_copy(update={"evidence_quotes": quotes})
+
+                    quotes = [
+                        f"[{review.visit_date or '날짜미상'}] "
+                        f"{review.review_text}"
+                        for review in reviews
+                    ]
+
+                    cards[doc.place_id] = (
+                        context_cards[doc.place_id].model_copy(
+                            update={"evidence_quotes": quotes}
+                        )
+                    )
+
+    # --------------------------------------------------------
+    # 7. 검색 결과 정렬 및 최종 반환
+    # --------------------------------------------------------
+
+    # 필수 조건을 충족한 음식점이 없는 경우
     if not candidates and missing:
-        issues.append(f"리뷰 근거로 조건 충족을 확인하지 못했습니다: {', '.join(sorted(missing))}")
-    ranked = sorted(candidates, key=qualification_rank.__getitem__)
-    context = SearchContextPayload(query=query, cards=[cards[key] for key in ranked if key in cards][:3])
-    return CsvSearchReport([candidates[key] for key in ranked[:10]], context, tuple(issues), assessments)
+
+        issues.append(
+            "리뷰 근거로 조건 충족을 확인하지 못했습니다: "
+            f"{', '.join(sorted(missing))}"
+        )
+
+    # 조정된 검색 순위를 기준으로 음식점을 정렬한다.
+    ranked = sorted(
+        candidates,
+        key=qualification_rank.__getitem__,
+    )
+
+    # 답변 생성에 사용할 상위 3개 음식점의 자료
+    context = SearchContextPayload(
+        query=query,
+        cards=[
+            cards[key]
+            for key in ranked
+            if key in cards
+        ][:3],
+    )
+
+    # 최종 검색 결과는 상위 10개 음식점으로 제한한다.
+    return CsvSearchReport(
+        [candidates[key] for key in ranked[:10]],
+        context,
+        tuple(issues),
+        assessments,
+    )
 
 
 def _rank_places(
@@ -287,6 +699,89 @@ def _preference_reviews(
     return list(supported.values())
 
 
+def _condition_reviews(
+    engine: InMemoryHybridSearchRepository,
+    place_id: str,
+    request: SearchQueryInput,
+    evidence: Mapping[str, Iterable[str]],
+) -> tuple[list[EvidenceReview], list[EvidenceReview]]:
+    """조건을 충족하거나 충족하지 않는 리뷰를 구분한다."""
+
+    positive_terms = tuple(evidence.get("positive", ()))
+    negative_terms = tuple(evidence.get("negative", ()))
+
+    positive_reviews = {}
+    negative_reviews = {}
+
+    # 긍정 표현과 부정 표현을 각각 검색한다.
+    for terms in (positive_terms, negative_terms):
+
+        if not terms:
+            continue
+
+        lookup = request.model_copy(update={
+            "raw_query": "",
+            "expanded_keywords": list(terms),
+            "evidence_per_place": 10,
+        })
+
+        for review in engine.search_evidence_reviews(
+            place_id,
+            lookup,
+        ):
+
+            hits = find_review_evidence(
+                review.normalized_text,
+                positive_terms,
+                negative_terms,
+            )
+
+            if hits["positive"]:
+                positive_reviews[review.review_key] = review
+
+            if hits["negative"]:
+                negative_reviews[review.review_key] = review
+
+    return (
+        list(positive_reviews.values()),
+        list(negative_reviews.values()),
+    )
+
+
+def _assess_dictionary_condition(
+    positive_reviews: list[EvidenceReview],
+    negative_reviews: list[EvidenceReview],
+) -> ReviewConditionAssessment:
+    """리뷰 근거를 바탕으로 필수 조건의 충족 여부를 판단한다."""
+
+    # 긍정·부정 근거가 동시에 존재하면 확정하지 않는다.
+    if positive_reviews and negative_reviews:
+
+        return ReviewConditionAssessment("확인 불가")
+
+    if positive_reviews:
+
+        return ReviewConditionAssessment(
+            status="충족",
+            review_keys=tuple(
+                review.review_key
+                for review in positive_reviews
+            ),
+        )
+
+    if negative_reviews:
+
+        return ReviewConditionAssessment(
+            status="미충족",
+            review_keys=tuple(
+                review.review_key
+                for review in negative_reviews
+            ),
+        )
+
+    return ReviewConditionAssessment("확인 불가")
+
+
 def _review_assessments(
     candidate: HybridSearchCandidate, conditions: Iterable[str],
     assessor: Callable[[str, HybridSearchCandidate], ReviewConditionAssessment] | None,
@@ -309,12 +804,29 @@ def search_csv_with_constraints(
     menus_by_place: Mapping[str, Sequence[tuple[str, str | None]]],
     menu_aliases: Mapping[str, Iterable[str]] | None = None,
     menu_groups: Mapping[str, Iterable[str]] | None = None,
+    purpose_terms: Mapping[str, PurposeRule | Iterable[str]] | None = None,
+    direct_purpose_terms: Mapping[str, Iterable[str]] | None = None,
+    preference_terms: Mapping[str, EvidenceRule | Iterable[str]] | None = None,
+    facility_terms: Mapping[str, EvidenceRule | Iterable[str]] | None = None,
 ) -> tuple[list[HybridSearchCandidate], SearchContextPayload]:
-    """Keep existing tuple callers and surface unverified conditions as an error."""
+    """기존 검색 호출 방식을 유지하면서 신규 조건을 전달한다."""
+
     report = search_csv_with_report(
-        engine, query, campus_distances=campus_distances, menus_by_place=menus_by_place,
-        menu_aliases=menu_aliases, menu_groups=menu_groups,
+        engine,
+        query,
+        campus_distances=campus_distances,
+        menus_by_place=menus_by_place,
+        menu_aliases=menu_aliases,
+        menu_groups=menu_groups,
+        purpose_terms=purpose_terms,
+        direct_purpose_terms=direct_purpose_terms,
+        preference_terms=preference_terms,
+        facility_terms=facility_terms,
     )
+
     if report.issues:
-        raise UnsupportedSearchConditions(" ".join(report.issues))
+        raise UnsupportedSearchConditions(
+            " ".join(report.issues)
+        )
+
     return report.candidates, report.context
