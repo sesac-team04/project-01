@@ -45,6 +45,16 @@ def is_meaningful_sentence(text: str) -> bool:
     return bool(_MEANINGFUL_CHAR_RE.search(text))
 
 
+def clean_review_text(review_text: str | None) -> str | None:
+    """리뷰 본문에서 NULL·공백·무의미 기호 단독 텍스트를 제외하고 정규화합니다."""
+    if not review_text:
+        return None
+    normalized = re.sub(r"\s+", " ", review_text).strip()
+    if not normalized or not is_meaningful_sentence(normalized):
+        return None
+    return normalized
+
+
 def split_review_sentences(
     review_text: str | None,
     *,
