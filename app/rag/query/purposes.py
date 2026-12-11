@@ -563,6 +563,28 @@ def analyze_purposes(
 # 7. 외부 호출용 함수
 # ------------------------------------------------------------
 
+def expand_mvp_visit_purpose(
+    query: str,
+    *,
+    purpose_terms: Mapping,
+    direct_purpose_terms: Mapping | None = None,
+    preference_terms: Mapping | None = None,
+) -> list[str]:
+    """Return purpose tags and related search phrases for the MVP."""
+    analysis = analyze_purposes(
+        query, purpose_terms, direct_purpose_terms, preference_terms, facility_terms={},
+    )
+    if not analysis.tags:
+        return []
+
+    return list(dict.fromkeys((
+        *analysis.tags,
+        *(term for terms in analysis.purpose_review_terms.values() for term in terms),
+        *analysis.direct_preferences,
+        *analysis.inferred_preferences,
+    )))
+
+
 def visit_purposes(
     query: str,
     purpose_terms: Mapping | None,
