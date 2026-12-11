@@ -1,3 +1,4 @@
+"우냐냐"
 """app.rag.dual_retriever 단위 테스트."""
 
 from __future__ import annotations
