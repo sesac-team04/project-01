@@ -32,7 +32,7 @@
 ## MVP 가격과 방문 목적
 
 - `app.rag.query.constraints.extract_mvp_price_bounds(query)`는 원 단위의 `(price_min, price_max)`를 반환한다. 양쪽 경계는 포함한다. `1만원 미만`의 상한은 9,999원, `1만원 초과`의 하한은 10,001원이다. 가격 표현을 읽지 못하거나 범위를 하나로 표현할 수 없으면 `(None, None)`을 반환한다. 거리·인원·시간은 가격 추출 대상에서 제외한다.
-- `app.rag.query.purposes.expand_mvp_visit_purpose(query, ...)`에는 `load_query_dictionaries()`로 읽은 `purpose_terms`, `direct_purpose_terms`, `preference_terms`를 전달한다. 방문 목적 태그, 관련 리뷰 표현, 선호 표현을 순서대로 중복 제거한다. 방문 목적이 없으면 빈 목록을 반환한다.
+- `app.rag.query.purposes.expand_mvp_visit_purpose(query, ...)`에는 `load_query_dictionaries()`로 읽은 `purpose_terms`, `direct_purpose_terms`, `preference_terms`를 전달한다. 반환값은 목적별 확장어를 담은 `dict[str, list[str]]`이다. 대시보드는 키로 목적을 분류하고 검색 모듈은 값을 확장 키워드로 활용할 수 있다. 각 값은 관련 리뷰 표현에 해당 목적의 유효한 추론 선호를 이어 붙인 뒤 최초 순서를 유지하며 중복을 제거한다. 방문 목적이 없으면 `{}`를 반환한다.
 
 두 함수는 거리 기준을 평가하거나 리뷰의 감성·속성을 분석하지 않는다. 기존 검색 경로에서는 거리와 감성·속성 관련 기능을 계속 사용할 수 있다.
 

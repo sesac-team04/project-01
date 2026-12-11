@@ -569,20 +569,22 @@ def expand_mvp_visit_purpose(
     purpose_terms: Mapping,
     direct_purpose_terms: Mapping | None = None,
     preference_terms: Mapping | None = None,
-) -> list[str]:
-    """Return purpose tags and related search phrases for the MVP."""
+) -> dict[str, list[str]]:
+    """Return review phrases and configured preferences for each recognized purpose."""
     analysis = analyze_purposes(
         query, purpose_terms, direct_purpose_terms, preference_terms, facility_terms={},
     )
-    if not analysis.tags:
-        return []
-
-    return list(dict.fromkeys((
-        *analysis.tags,
-        *(term for terms in analysis.purpose_review_terms.values() for term in terms),
-        *analysis.direct_preferences,
-        *analysis.inferred_preferences,
-    )))
+    # An inferred preference can already be present as an explicit request.
+    eligible_preferences = set(analysis.inferred_preferences).union(analysis.direct_preferences)
+    result = {}
+    for label in analysis.tags:
+        rule = purpose_terms.get(label, ())
+        configured = rule.get("inferred_preferences", ()) if isinstance(rule, Mapping) else ()
+        result[label] = list(dict.fromkeys((
+            *analysis.purpose_review_terms[label],
+            *(term for term in configured if term in eligible_preferences),
+        )))
+    return result
 
 
 def visit_purposes(
