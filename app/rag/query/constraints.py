@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from decimal import Decimal
+from math import ceil, floor
 import re
 from typing import Literal
 
@@ -63,6 +64,75 @@ _PRICE_RANGE = re.compile(
 )
 _TIME_LIMIT = re.compile(r"(?:[0-9]+\s*(?:분|시간)|[한두세]\s*시간)\s*(?:이내|이하|미만|이상|초과)")
 _BARE_LIMIT = re.compile(rf"(?<![0-9a-z가-힣])(?:{_PRICE_VALUE}|{_NUMBER}\s*(?:km|킬로미터|m|미터))(?![0-9a-z가-힣])")
+_MVP_PRICE_CLAUSE = re.compile(
+    rf"(?<![0-9a-z가-힣.,+−-])(?=\S)(?P<amount>{_PRICE_VALUE})\s*"
+    rf"(?:에서\s*(?P<between>{_PRICE_VALUE})\s*사이"
+    rf"|[~∼–—-]\s*(?P<range_end>{_PRICE_VALUE})(?:\s*(?P<range_operator>이하|이내|미만|이상|초과))?"
+    r"|(?P<operator>이하|미만|이상|초과|이내))"
+    r"(?=(?:이고|이며|인|로는|로)(?![0-9a-z가-힣])|[^0-9a-z가-힣]|$)"
+)
+_PRICE_ALTERNATIVE = re.compile(r"(?<![0-9a-z가-힣])(?:또는|혹은|아니면)(?![0-9a-z가-힣])")
+
+
+def _limit_value(match: re.Match[str]) -> tuple[Decimal, str]:
+    """Convert a matched amount to won or meters."""
+    if match["ten_thousands"] is not None:
+        value = (Decimal(match["ten_thousands"]) * 10000
+                 + Decimal(match["thousands"] or "0") * 1000
+                 + Decimal(match["remainder"] or match["won_remainder"] or "0"))
+        return value, "원"
+    unit = match["unit"].replace(" ", "")
+    amount = match["amount"]
+    text = _KOREAN_DIGITS.get(amount, amount) if amount is not None else "1"
+    return Decimal(text.replace(",", "")) * _MULTIPLIERS[unit], unit
+
+
+def _mvp_price_value(amount: str) -> Decimal | None:
+    # _MVP_PRICE_CLAUSE and _LIMIT use the same price formats.
+    match = _LIMIT.fullmatch(f"{amount.strip()} 이하")
+    return _limit_value(match)[0] if match is not None else None
+
+
+def extract_mvp_price_bounds(query: str) -> tuple[int | None, int | None]:
+    """Return inclusive (minimum, maximum) in whole won, or empty bounds on failure."""
+    normalized = normalize(query)
+    lower = upper = None
+    previous_end = None
+    for match in _MVP_PRICE_CLAUSE.finditer(normalized):
+        if _EXCLUDED_LIMIT.match(normalized, match.end()):
+            continue
+        prefix = normalized[:match.start()]
+        if (_SIGNED_PREFIX.search(prefix) or _PRICE_FRAGMENT_PREFIX.search(prefix)
+                or _RANGE_PREFIX.search(prefix) or re.search(r"원\s*에서\s*$", prefix)):
+            continue
+        if previous_end is not None and _PRICE_ALTERNATIVE.search(normalized[previous_end:match.start()]):
+            return None, None
+        previous_end = match.end()
+
+        amount = _mvp_price_value(match["amount"])
+        if amount is None:
+            return None, None
+        range_end = match["between"] or match["range_end"]
+        if range_end is not None:
+            end = _mvp_price_value(range_end)
+            if end is None or match["range_operator"] in ("이상", "초과"):
+                return None, None
+            minimum = ceil(amount)
+            maximum = ceil(end) - 1 if match["range_operator"] == "미만" else floor(end)
+        elif match["operator"] in ("이상", "초과"):
+            minimum = floor(amount) + 1 if match["operator"] == "초과" else ceil(amount)
+            maximum = None
+        else:
+            minimum = None
+            maximum = ceil(amount) - 1 if match["operator"] == "미만" else floor(amount)
+        if minimum is not None:
+            lower = minimum if lower is None else max(lower, minimum)
+        if maximum is not None:
+            upper = maximum if upper is None else min(upper, maximum)
+
+    if upper is not None and upper < (lower if lower is not None else 0):
+        return None, None
+    return lower, upper
 
 
 def _uses_campus_origin(prefix: str, suffix: str) -> bool:
@@ -118,21 +188,12 @@ def inspect_query_limits(normalized: str, *, origin_context: str = "") -> tuple[
         if (unit is None or unit.endswith("원")) and _PRICE_FRAGMENT_PREFIX.search(prefix):
             issues.append(f"가격 조건을 확인할 수 없습니다: {match[0]}")
             continue
-        ten_thousands = match["ten_thousands"]
-        if ten_thousands is not None:
-            value = (Decimal(ten_thousands) * 10000
-                     + Decimal(match["thousands"] or "0") * 1000
-                     + Decimal(match["remainder"] or match["won_remainder"] or "0"))
-            unit = "원"
-        else:
-            unit = unit.replace(" ", "")
-            if amount is None and (
-                unit != "만원" or (match.start() and normalized[match.start() - 1].isalnum())
-            ):
-                continue
-            text = _KOREAN_DIGITS.get(amount, amount) if amount is not None else "1"
-            value = Decimal(text.replace(",", ""))
-            value *= _MULTIPLIERS[unit]
+        if match["ten_thousands"] is None and amount is None and (
+            unit.replace(" ", "") != "만원"
+            or (match.start() and normalized[match.start() - 1].isalnum())
+        ):
+            continue
+        value, unit = _limit_value(match)
         kind = "price_krw" if unit.endswith("원") else "distance_m"
         if kind == "distance_m" and not _uses_campus_origin(origin_context + prefix, normalized[match.end():]):
             issues.append(f"서대문캠퍼스 기준 거리만 지원합니다: {match[0]}")

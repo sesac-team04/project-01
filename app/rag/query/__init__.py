@@ -3,6 +3,7 @@
 from .constraints import QueryLimit, extract_query_limits
 from .dictionaries import load_query_dictionaries
 from .menus import extract_excluded_menus
+from .mvp import MvpQueryInterpreter, MvpQueryResult
 from .pipeline import SearchQueryFields, preprocess_query
 from .search_adapter import (
     CsvSearchReport,
@@ -16,6 +17,8 @@ from .search_adapter import (
 __all__ = [
     "QueryLimit",
     "CsvSearchReport",
+    "MvpQueryInterpreter",
+    "MvpQueryResult",
     "ReviewConditionAssessment",
     "SearchQueryFields",
     "UnsupportedSearchConditions",
