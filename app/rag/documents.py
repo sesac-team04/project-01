@@ -92,8 +92,16 @@ def parse_visit_date_lightweight(
     col_dt = parse_collected_at_kst(collected_at, fallback_now=fallback_now).date()
     cleaned = re.sub(r"\s+", "", str(visit_date_raw))
 
+    # ISO dates can appear in exports even though the crawler usually emits dotted dates.
+    try:
+        parsed_iso = date.fromisoformat(cleaned[:10])
+    except ValueError:
+        parsed_iso = None
+    if parsed_iso is not None and len(cleaned) >= 10:
+        return parsed_iso if parsed_iso <= col_dt else None
+
     # 1) 연도 포함 형식: 23.10.14.토 / 2023.10.14.토 / 23.10.14
-    m_full = re.match(r"^(\d{2,4})\.(\d{1,2})\.(\d{1,2})(?:\.[월화수목금토일])?\.?$", cleaned)
+    m_full = re.match(r"^(\d{2,4})\.(\d{1,2})\.(\d{1,2})(?:\.[^\d.]+)?\.?$", cleaned)
     if m_full:
         y_str, m_str, d_str = m_full.groups()
         year = int(y_str) + 2000 if len(y_str) == 2 else int(y_str)
@@ -104,7 +112,7 @@ def parse_visit_date_lightweight(
         return parsed if parsed <= col_dt else None
 
     # 2) 연도 생략 형식: 11.22.일 / 11.22
-    m_short = re.match(r"^(\d{1,2})\.(\d{1,2})(?:\.[월화수목금토일])?\.?$", cleaned)
+    m_short = re.match(r"^(\d{1,2})\.(\d{1,2})(?:\.[^\d.]+)?\.?$", cleaned)
     if m_short:
         m_str, d_str = m_short.groups()
         month, day = int(m_str), int(d_str)

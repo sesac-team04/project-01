@@ -8,7 +8,7 @@
 
 팀원마다 사용하는 AI 코딩 에이전트가 다르더라도 동일한 코드 품질과 Git 규칙을 유지하기 위해, 프로젝트 루트의 [AGENTS.md](AGENTS.md)를 **모든 AI 에이전트 공통 규칙(Single Source of Truth)**으로 관리합니다.
 
-- **Codex / Cursor / Antigravity 등**: 프로젝트 루트의 `AGENTS.md`를 자동으로 로드합니다. (Antigravity 사용자는 `GEMINI.md`와 함께 참조)
+- **Codex / Cursor / Antigravity 등**: 프로젝트 루트의 `AGENTS.md`를 자동으로 로드합니다.
 - **기타 AI 도구 사용 시**: 작업 전 `AGENTS.md 규칙을 준수해 작업해 달라`고 지시합니다.
 - **최종 책임 원칙**: AI가 생성한 코드·커밋·명령어라도 반드시 담당 팀원이 로컬에서 직접 실행·테스트하고 `git diff --cached`를 확인한 뒤 커밋·푸시합니다.
 
