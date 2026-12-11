@@ -8,6 +8,7 @@ import re
 from typing import TypedDict
 
 from .matching import normalize
+from .menu_classification import build_catalog_menu_groups, load_menu_exceptions, load_rules
 
 
 class PurposeRule(TypedDict):
@@ -288,6 +289,41 @@ def split_menu_components(name: str) -> list[str]:
     ]
 
 
+
+def remove_option_descriptions(name: str) -> str:
+    """괄호 내부의 명확한 추가 옵션 설명만 제거한다."""
+
+    def replace_description(match: re.Match) -> str:
+        description = canonical_name(match.group(0)[1:-1])
+
+        # 추가 가능한 재료나 사리 설명
+        option_patterns = (
+            r"추가(?:가)?가능",
+            r"추가(?:할)?수있",
+            r"추가시",
+            r"토핑추가",
+            r"사리추가",
+            r"라면사리",
+            r"우동사리",
+            r"면사리",
+        )
+
+        if any(
+            re.search(pattern, description)
+            for pattern in option_patterns
+        ):
+            return " "
+
+        # 실제 음식명이나 세트 구성은 유지한다.
+        return match.group(0)
+
+    return re.sub(
+        r"\([^()]*\)|\[[^\[\]]*\]",
+        replace_description,
+        name,
+    ).strip()
+
+
 def matches_group(
     name: str,
     include_terms: set[str],
@@ -299,6 +335,13 @@ def matches_group(
 
     if is_option_menu(name):
         return False
+
+    # 독립 음식이 아닌 세트 변경 옵션은 제외한다.
+    if canonical_name(name).startswith("세트변경"):
+        return False
+
+    # 추가 옵션 설명을 제거한 후 구성 음식을 분리한다.
+    name = remove_option_descriptions(name)
 
     # '+' 등으로 구분된 세트 메뉴는 구성 음식별로 확인한다.
     # 예: 돈까스 + 우동 세트
@@ -453,10 +496,7 @@ def load_query_dictionaries(
         .read_text(encoding="utf-8")
     )
 
-    raw_groups = json.loads(
-        (directory / "menu_groups.json")
-        .read_text(encoding="utf-8")
-    )
+    raw_groups = load_rules()
 
     expansion = json.loads(
         (directory / "query_expansion.json")
@@ -476,12 +516,16 @@ def load_query_dictionaries(
         catalog,
     )
 
-    # 실제 등록 메뉴를 상위 메뉴군과 연결
-    groups = build_menu_groups(
-        raw_groups,
-        catalog,
-        aliases,
-    )
+    if all(isinstance(rule, dict) and "parents" in rule for rule in raw_groups.values()):
+        groups = build_catalog_menu_groups(catalog, raw_groups, load_menu_exceptions())
+
+        # 메뉴군 별칭은 동일한 등록 메뉴 목록을 찾기 위한 입력 표현이다.
+        # 개별 메뉴의 별칭 사전에 섞으면 특정 메뉴의 판매 범위가 달라질 수 있다.
+        for group, rule in raw_groups.items():
+            for alias in rule["aliases"]:
+                groups.setdefault(normalize(alias), list(groups[group]))
+    else:
+        groups = build_menu_groups(raw_groups, catalog, aliases)
 
     # 검색어 확장 사전과 함께 반환
     return {
