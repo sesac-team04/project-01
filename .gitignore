@@ -29,3 +29,6 @@ outputs/*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Personal AI agent local instructions
+GEMINI.md

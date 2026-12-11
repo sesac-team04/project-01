@@ -1,0 +1,28 @@
+# Core & Environment
+python-dotenv>=1.0.1
+pydantic>=2.9.0
+
+# Data & ML
+pandas>=2.2.0
+numpy>=1.26.0
+scikit-learn>=1.5.0
+
+# Database & Vector Store (PostgreSQL + pgvector)
+psycopg[binary]>=3.2.0
+sqlalchemy>=2.0.35
+pgvector>=0.3.5
+
+# LLM, RAG & Agent
+openai>=1.50.0
+langchain>=0.3.0
+langchain-openai>=0.2.0
+langchain-community>=0.3.0
+
+# Local Embedding & Reranker (intfloat/multilingual-e5-small, BAAI/bge-reranker-v2-m3)
+# Note: torch 포함으로 용량이 크므로 로컬 임베딩/리랭커 실행 시 설치
+sentence-transformers>=3.1.0
+
+# API & Test
+fastapi>=0.115.0
+uvicorn[standard]>=0.31.0
+pytest>=8.3.0
