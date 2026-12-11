@@ -98,6 +98,8 @@ print(json.dumps(result, ensure_ascii=False))
 
 연결 단계에서는 검색 서비스가 실제 메뉴 목록으로 해석 객체를 초기화하고, 요청마다 위 결과를 검색 모듈에 전달해야 한다. 기훈님 쪽 `SentenceSearchFilter`는 현재 가격 상한을 받을 수 있다. 메뉴 OR와 가격 하한을 적용할 입력 연결은 검색 담당이 추가해야 한다. 이지님 쪽에서는 대시보드에 보여줄 방문 목적을 `purpose`의 키로 읽도록 연결한다. 이 결과는 전처리와 검색 사이의 내부 계약이다.
 
+이지님 [API 명세의 질문 해석 및 대시보드 예시](https://github.com/sesac-team04/project-01/blob/7de8b0a/docs/api-spec.md)에는 배열 형태의 `purpose`와 `mention.keyword = purpose[0]`가 남아 있다. 대시보드는 목적 객체의 키를 읽고, 검색은 값의 목록을 펼쳐 확장어로 사용하도록 소비 측 계약을 맞춰야 한다. 여러 목적 중 하나만 `mention.keyword`로 보여줄 때의 선택 기준은 별도로 합의한다. 해당 API 예시의 재작성된 `semantic_query`는 검색 모듈이 재작성을 연결한 이후에 해당한다.
+
 ## 팀 검색에 연결
 
 검색 모듈을 함께 실행하는 환경에서는 `build_search_query()`로 원문, 확장어, 방문 목적 태그를 `SearchQueryInput`으로 만들 수 있다. 검색 모듈을 가져오는 시점은 함수 호출 시다.
