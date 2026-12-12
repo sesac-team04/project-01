@@ -7,7 +7,6 @@
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import text
 
-from app.schemas import dashboard
 from app.schemas.api import DashboardResponse, QueryInsightsRequest, QueryInsightsResponse
 from data.sql.db import get_engine
 
