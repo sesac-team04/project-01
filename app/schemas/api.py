@@ -17,8 +17,12 @@ class DashboardResponse(BaseModel):
 
 # -------------------------------------------------------------------------
 
+class Mention(BaseModel):
+    keyword: str
+    review_count: int
+
 class QueryInsightsRequest(BaseModel):
     query: Query
 
 class QueryInsightsResponse(BaseModel):
-    mention: dict | None = None     # order_guide는 다음 단계에서 추가
+    mention: Mention | None = None     # order_guide는 다음 단계에서 추가
