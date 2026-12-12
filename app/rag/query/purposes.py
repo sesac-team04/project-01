@@ -563,6 +563,30 @@ def analyze_purposes(
 # 7. 외부 호출용 함수
 # ------------------------------------------------------------
 
+def expand_mvp_visit_purpose(
+    query: str,
+    *,
+    purpose_terms: Mapping,
+    direct_purpose_terms: Mapping | None = None,
+    preference_terms: Mapping | None = None,
+) -> dict[str, list[str]]:
+    """Return review phrases and configured preferences for each recognized purpose."""
+    analysis = analyze_purposes(
+        query, purpose_terms, direct_purpose_terms, preference_terms, facility_terms={},
+    )
+    # An inferred preference can already be present as an explicit request.
+    eligible_preferences = set(analysis.inferred_preferences).union(analysis.direct_preferences)
+    result = {}
+    for label in analysis.tags:
+        rule = purpose_terms.get(label, ())
+        configured = rule.get("inferred_preferences", ()) if isinstance(rule, Mapping) else ()
+        result[label] = list(dict.fromkeys((
+            *analysis.purpose_review_terms[label],
+            *(term for term in configured if term in eligible_preferences),
+        )))
+    return result
+
+
 def visit_purposes(
     query: str,
     purpose_terms: Mapping | None,

@@ -1,6 +1,8 @@
 """Regression cases that do not need a restaurant database."""
 
 from decimal import Decimal
+import json
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
@@ -10,8 +12,14 @@ from app.rag.query import (
 )
 from app.rag.query.candidate_filters import eligible_place_ids
 from app.rag.query.constraints import inspect_query_limits
+from app.rag.query.dictionaries import build_menu_groups
 from app.rag.query.menus import analyze_menu_query
 from app.rag.query.search_adapter import _menu_conditions, _preference_reviews, _review_assessments
+
+
+def _legacy_menu_groups(names):
+    fixture = Path(__file__).with_name("fixtures") / "legacy_menu_groups.json"
+    return build_menu_groups(json.loads(fixture.read_text(encoding="utf-8")), names, {})
 
 
 class QueryPreprocessingTests(unittest.TestCase):
@@ -1626,10 +1634,192 @@ class MenuGroupRelationTests(unittest.TestCase):
 
     # 8. 조리 방식에 따른 중복 분류
     def test_fried_dumpling(self):
-        self.assertIn("튀긴만두", self.groups["만두"])
-        self.assertIn("튀긴만두", self.groups["튀김"])
-        self.assertIn("찐만두", self.groups["만두"])
-        self.assertNotIn("찐만두", self.groups["튀김"])
+        # 기존 39개 규칙을 직접 전달하는 호출의 동작을 보존한다.
+        groups = _legacy_menu_groups(("튀긴만두", "찐만두"))
+        self.assertIn("튀긴만두", groups["만두"])
+        self.assertIn("튀긴만두", groups["튀김"])
+        self.assertIn("찐만두", groups["만두"])
+        self.assertNotIn("찐만두", groups["튀김"])
+
+
+
+class MenuIngredientTests(unittest.TestCase):
+
+    def setUp(self):
+        from app.rag.query.dictionaries import load_query_dictionaries
+
+        names = [
+            "쌀국수면",
+            "칼국수면",
+            "멸치가득 야채가득 넣어끓이는 육수(국수4 인양)",
+            "육수판매(잔치국수4 인분양).뜨겁습니다.주의하세요",
+            "쌀국수",
+            "칼국수",
+            "사골칼국수",
+            "잔치국수",
+        ]
+
+        self.groups = load_query_dictionaries(names)["menu_groups"]
+
+    # 1. 식재료 제외
+    def test_noodle_ingredient_exclusion(self):
+        for name in ("쌀국수면", "칼국수면"):
+            self.assertNotIn(name, self.groups["국수"])
+
+    # 2. 육수 판매 메뉴 제외
+    def test_noodle_broth_exclusion(self):
+        names = (
+            "멸치가득 야채가득 넣어끓이는 육수(국수4 인양)",
+            "육수판매(잔치국수4 인분양).뜨겁습니다.주의하세요",
+        )
+        # 기존 39개 규칙의 제외 조건을 별도로 검증한다.
+        groups = _legacy_menu_groups(names)
+        for name in names:
+            self.assertNotIn(name, groups["국수"])
+
+    # 3. 정상적인 음식 유지
+    def test_normal_noodle_preserved(self):
+        for name in (
+            "쌀국수", "칼국수", "사골칼국수", "잔치국수"
+        ):
+            self.assertIn(name, self.groups["국수"])
+
+
+
+class MenuMainDishTests(unittest.TestCase):
+
+    def setUp(self):
+        from app.rag.query.dictionaries import load_query_dictionaries
+
+        names = [
+            "야끼소바빵",
+            "메밀면샐러드",
+            "대파커리치킨피자",
+            "크림카레떡볶이",
+            "가지튀김초밥",
+            "스테이크초밥",
+            "만두칼국수",
+            "만두라면",
+            "만두탕",
+            "카레덮밥",
+            "튀김만두",
+            "돈까스+우동",
+            "새우튀김+초밥",
+            "카레+칼국수",
+            "만두+칼국수",
+            "스테이크+초밥",
+        ]
+
+        self.groups = load_query_dictionaries(names)["menu_groups"]
+
+    # 1. 부재료로 사용된 국수 제외
+    def test_noodle_as_ingredient(self):
+        for name in ("야끼소바빵", "메밀면샐러드"):
+            self.assertNotIn(name, self.groups["국수"])
+
+        self.assertIn("메밀면샐러드", self.groups["샐러드"])
+
+    # 2. 부재료로 사용된 카레 제외
+    def test_curry_as_ingredient(self):
+        self.assertNotIn("대파커리치킨피자", self.groups["카레"])
+        self.assertNotIn("크림카레떡볶이", self.groups["카레"])
+
+        self.assertIn("대파커리치킨피자", self.groups["피자"])
+        self.assertIn("크림카레떡볶이", self.groups["떡볶이"])
+
+    # 3. 초밥에 사용된 부재료 제외
+    def test_sushi_ingredients(self):
+        self.assertNotIn("가지튀김초밥", self.groups["튀김"])
+        self.assertNotIn("스테이크초밥", self.groups["스테이크"])
+
+        self.assertIn("가지튀김초밥", self.groups["초밥"])
+        self.assertIn("스테이크초밥", self.groups["초밥"])
+
+    # 4. 다른 요리에 포함된 만두 제외
+    def test_dumpling_as_ingredient(self):
+        for name in ("만두칼국수", "만두라면", "만두탕"):
+            self.assertNotIn(name, self.groups["만두"])
+
+        self.assertIn("만두칼국수", self.groups["국수"])
+
+    # 5. 정상적인 복합 음식 유지
+    def test_combined_dishes_preserved(self):
+        self.assertIn("카레덮밥", self.groups["카레"])
+        self.assertIn("카레덮밥", self.groups["덮밥"])
+
+        self.assertIn("튀김만두", self.groups["튀김"])
+        self.assertIn("튀김만두", self.groups["만두"])
+
+    # 6. 독립 음식으로 구성된 세트 메뉴 유지
+    def test_set_menus_preserved(self):
+        cases = [
+            ("돈까스+우동", "돈가스", "우동"),
+            ("새우튀김+초밥", "튀김", "초밥"),
+            ("카레+칼국수", "카레", "국수"),
+            ("만두+칼국수", "만두", "국수"),
+            ("스테이크+초밥", "스테이크", "초밥"),
+        ]
+
+        for name, first, second in cases:
+            self.assertIn(name, self.groups[first])
+            self.assertIn(name, self.groups[second])
+
+
+
+class MenuOptionDescriptionTests(unittest.TestCase):
+
+    def setUp(self):
+        from app.rag.query.dictionaries import load_query_dictionaries
+
+        names = [
+            "라면 (치즈,떡,만두추가 가능)",
+            "세트 변경(감자튀김, 탄산음료)",
+            "진국부대찌개(2인, 라면사리&밥포함)",
+            "가츠동(돈까스덮밥)",
+            "아게다시도후(두부튀김)",
+            "납작세트(돈까스1, 납작만두5)",
+        ]
+
+        self.groups = load_query_dictionaries(names)["menu_groups"]
+
+    # 1. 추가 가능한 음식 제외
+    def test_optional_ingredient_excluded(self):
+        self.assertNotIn(
+            "라면 (치즈,떡,만두추가 가능)",
+            self.groups["만두"],
+        )
+
+    # 2. 세트 변경 옵션 제외
+    def test_set_change_excluded(self):
+        self.assertNotIn(
+            "세트 변경(감자튀김, 탄산음료)",
+            self.groups["튀김"],
+        )
+
+    # 3. 사리 설명 제거 후 주요 음식 유지
+    def test_main_dish_preserved(self):
+        name = "진국부대찌개(2인, 라면사리&밥포함)"
+
+        self.assertIn(name, self.groups["찌개"])
+        self.assertNotIn(name, self.groups["라멘"])
+
+    # 4. 정상적인 음식 설명 유지
+    def test_normal_description_preserved(self):
+        self.assertIn(
+            "가츠동(돈까스덮밥)",
+            self.groups["덮밥"],
+        )
+        self.assertIn(
+            "아게다시도후(두부튀김)",
+            self.groups["튀김"],
+        )
+
+    # 5. 괄호 내부의 실제 세트 구성 유지
+    def test_parenthesized_set_preserved(self):
+        name = "납작세트(돈까스1, 납작만두5)"
+
+        self.assertIn(name, self.groups["돈가스"])
+        self.assertIn(name, self.groups["만두"])
 
 
 if __name__ == "__main__":

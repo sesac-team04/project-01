@@ -18,6 +18,8 @@ import numpy as np
 
 DEFAULT_E5_MODEL_NAME = "intfloat/multilingual-e5-small"
 DEFAULT_E5_DIMS = 384
+DEFAULT_OPENAI_EMBEDDING_MODEL = "text-embedding-3-small"
+DEFAULT_OPENAI_EMBEDDING_DIMS = 1536
 QUERY_PREFIX = "query: "
 PASSAGE_PREFIX = "passage: "
 
@@ -110,3 +112,71 @@ class E5Embedder:
 def get_e5_embedder(model_name: str | None = None) -> E5Embedder:
     """서버/스크립트에서 재사용할 싱글턴 E5Embedder를 반환합니다."""
     return E5Embedder(model_name=model_name)
+
+
+class OpenAIEmbedder:
+    """OpenAI text-embedding-3-small(1536차원) 기반 임베더."""
+
+    def __init__(
+        self,
+        model_name: str | None = None,
+        *,
+        dims: int = DEFAULT_OPENAI_EMBEDDING_DIMS,
+        batch_size: int = 64,
+        api_key: str | None = None,
+        client: object | None = None,
+    ) -> None:
+        self.model_name = (
+            model_name
+            or os.getenv("OPENAI_EMBEDDING_MODEL")
+            or DEFAULT_OPENAI_EMBEDDING_MODEL
+        )
+        self.dims = dims
+        self.batch_size = batch_size
+        self._api_key = api_key
+        self._client = client
+
+    def _get_client(self):
+        if self._client is None:
+            from openai import OpenAI
+
+            api_key = self._api_key or os.getenv("OPENAI_API_KEY")
+            if not api_key:
+                raise RuntimeError("OPENAI_API_KEY 환경변수가 설정되어 있지 않습니다.")
+            self._client = OpenAI(api_key=api_key)
+        return self._client
+
+    def embed_texts(self, texts: Sequence[str]) -> np.ndarray:
+        """텍스트 목록을 배치 단위로 임베딩해 (N, dims) float32 배열로 반환합니다."""
+        items = [t.strip() for t in texts]
+        if not items:
+            return np.empty((0, self.dims), dtype=np.float32)
+
+        client = self._get_client()
+        vectors: list[list[float]] = []
+        for start in range(0, len(items), self.batch_size):
+            batch = items[start : start + self.batch_size]
+            response = client.embeddings.create(model=self.model_name, input=batch)
+            ordered = sorted(response.data, key=lambda item: item.index)
+            vectors.extend(item.embedding for item in ordered)
+
+        arr = np.asarray(vectors, dtype=np.float32)
+        if arr.shape[1] != self.dims:
+            raise ValueError(
+                f"임베딩 차원 불일치: expected={self.dims}, actual={arr.shape[1]}"
+            )
+        return l2_normalize(arr)
+
+    def embed_passages(self, texts: Sequence[str]) -> np.ndarray:
+        """문서(리뷰/문장) 목록을 임베딩합니다."""
+        return self.embed_texts(texts)
+
+    def embed_query(self, query: str) -> np.ndarray:
+        """단일 검색 질의를 1차원 정규화 벡터로 반환합니다."""
+        return self.embed_texts([query])[0]
+
+
+@lru_cache(maxsize=2)
+def get_openai_embedder(model_name: str | None = None) -> OpenAIEmbedder:
+    """서버/스크립트에서 재사용할 싱글턴 OpenAIEmbedder를 반환합니다."""
+    return OpenAIEmbedder(model_name=model_name)

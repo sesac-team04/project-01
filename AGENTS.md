@@ -13,7 +13,7 @@
 ## 2. OpenAI 모델 및 비용 제어 정책
 - 코드에 모델명을 하드코딩하지 않고 환경변수(`LLM_MODEL`, `OPENAI_MODEL`, `OPENAI_EMBEDDING_MODEL`)에서 읽어옵니다.
 - 기본 허용 모델은 `gpt-4o-mini`와 `text-embedding-3-small`이며, `gpt-4o`·`o1`·`o3` 등 고비용 모델은 팀 합의 없이 사용하지 않습니다.
-- 로컬 임베딩 및 리랭커 기본값은 `intfloat/multilingual-e5-small`, `BAAI/bge-reranker-v2-m3`를 기준으로 합니다.
+- 임베딩 기본값은 로컬 테스트 포함 OpenAI `text-embedding-3-small`(1536차원, `vector(1536)`)으로 통일하며, 리랭커 기본값은 `BAAI/bge-reranker-v2-m3`를 기준으로 합니다.
 - 반복 호출 로직이나 테스트 작성 시 `MAX_TOOL_CALLS`(기본 4), `MAX_MODEL_CALLS`(기본 14) 상한을 준수하고, 전체 데이터 실행 전 소량 샘플(1건 - 3건)로 먼저 검증합니다.
 
 ## 3. Git 브랜치, 커밋, PR 및 복구 규칙

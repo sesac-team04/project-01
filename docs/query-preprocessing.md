@@ -29,6 +29,77 @@
 
 `menu_groups`는 상위 메뉴군에서 등록된 하위 메뉴로만 확장하는 선택 입력이다. 예를 들어 `{"초밥": ("연어초밥", "광어초밥")}`를 주입하면 `초밥 먹을 곳`에서는 사전에 있는 두 메뉴를 추가하고, `연어초밥 먹을 곳`에서는 같은 군의 다른 메뉴나 상위 메뉴군 이름을 새로 추가하지 않는다. `초밥 빼고 우동`의 제외 목록을 얻을 때도 같은 `menu_groups`를 전달하면 등록된 하위 메뉴를 제외 대상으로 얻는다. 메뉴군 목록은 호출하는 쪽에서 제공하며 기본 목록은 없다.
 
+## MVP 가격과 방문 목적
+
+- `app.rag.query.constraints.extract_mvp_price_bounds(query)`는 원 단위의 `(price_min, price_max)`를 반환한다. 양쪽 경계는 포함한다. `1만원 미만`의 상한은 9,999원, `1만원 초과`의 하한은 10,001원이다. 가격 표현을 읽지 못하거나 범위를 하나로 표현할 수 없으면 `(None, None)`을 반환한다. 거리·인원·시간은 가격 추출 대상에서 제외한다.
+- `app.rag.query.purposes.expand_mvp_visit_purpose(query, ...)`에는 `load_query_dictionaries()`로 읽은 `purpose_terms`, `direct_purpose_terms`, `preference_terms`를 전달한다. 반환값은 목적별 확장어를 담은 `dict[str, list[str]]`이다. 대시보드는 키로 목적을 분류하고 검색 모듈은 값을 확장 키워드로 활용할 수 있다. 각 값은 관련 리뷰 표현에 해당 목적의 유효한 추론 선호를 이어 붙인 뒤 최초 순서를 유지하며 중복을 제거한다. 방문 목적이 없으면 `{}`를 반환한다.
+
+두 함수는 거리 기준을 평가하거나 리뷰의 감성·속성을 분석하지 않는다. 기존 검색 경로에서는 거리와 감성·속성 관련 기능을 계속 사용할 수 있다.
+
+## MVP 질문 해석과 검색 연동 계약
+
+[mvp.py](../app/rag/query/mvp.py)의 `MvpQueryInterpreter(menu_names)`를 서비스 초기화 때 한 번 생성한다. `menu_names`에는 실제 등록 메뉴명 목록을 전달하고, 메뉴 데이터가 갱신될 때 초기화한다. `interpret_query(query: str)`는 JSON으로 변환 가능한 `MvpQueryResult` 딕셔너리를 반환한다. 빈 문자열 또는 공백만 들어오면 `ValueError`, 문자열 이외의 입력은 `TypeError`가 발생한다.
+
+```python
+import csv
+import json
+
+from app.rag.query import MvpQueryInterpreter
+
+with open("data/csv/menus.csv", encoding="utf-8-sig", newline="") as file:
+    interpreter = MvpQueryInterpreter(row["menu_name"] for row in csv.DictReader(file))
+
+result = interpreter.interpret_query("신촌역 근처 2만 원 이하 조용한 연어초밥, 데이트용")
+print(json.dumps(result, ensure_ascii=False))
+```
+
+배포 CSV로 실행한 결과다.
+
+```json
+{
+  "raw_query": "신촌역 근처 2만 원 이하 조용한 연어초밥, 데이트용",
+  "filters": {
+    "menus": ["연어초밥"],
+    "price_max": 20000,
+    "price_min": null
+  },
+  "purpose": {
+    "데이트": ["데이트", "커플", "연인과", "아늑한 분위기", "좋은 분위기"]
+  },
+  "semantic_query": "신촌역 근처 2만 원 이하 조용한 연어초밥, 데이트용"
+}
+```
+
+```json
+{
+  "raw_query": "회식할 곳",
+  "filters": {
+    "menus": [],
+    "price_max": null,
+    "price_min": null
+  },
+  "purpose": {
+    "회식": ["회식", "직장 동료", "회사 사람들"]
+  },
+  "semantic_query": "회식할 곳"
+}
+```
+
+같은 CSV에서 `신촌역 근처 2만 원 이하 조용한 초밥집, 데이트용`의 `menus`에는 등록 메뉴명 259개가 들어간다. `연어초밥`을 지정하면 해당 등록명만 반환한다. `아아 1만원 미만`은 아이스 아메리카노 등록명 8개와 상한 9,999원, `purpose: {}`를 반환한다.
+
+| 필드 | 자료형 | 검색·대시보드 연동 기준 |
+| --- | --- | --- |
+| `raw_query`, `semantic_query` | `str` | 둘 다 공백을 포함한 사용자 원문을 유지한다. 의미 검색용 재작성은 기훈님 검색 모듈에서 연결한다. |
+| `filters.menus` | `list[str]` | 실제 등록 메뉴명 중 하나라도 판매하는 매장을 찾는 OR 조건으로 사용한다. `[]`이면 메뉴 필터를 생략한다. 등록을 확인하지 못한 별칭은 이 목록에 들어가지 않는다. |
+| `filters.price_min`, `filters.price_max` | `int \| None` | 원 단위의 포함 경계다. 하한은 `>=`, 상한은 `<=`로 비교하며, `null`인 경계는 생략한다. **가격 조건은 메뉴명 조건과 독립적으로 적용한다.** 매장에 메뉴 조건을 만족하는 행과 가격 조건을 만족하는 행이 각각 있으면 두 조건을 충족한다. |
+| `purpose` | `dict[str, list[str]]` | 이지님 대시보드는 키를 방문 목적 분류에 사용한다. 기훈님 검색 모듈은 각 값의 목록을 확장 키워드로 사용한다. 목적이 없으면 `{}`다. |
+
+현재 계약에는 거리, 리뷰 속성, 매장 단위 제외 목록이나 등록 메뉴를 확인하지 못했다는 별도 상태가 없다. 이런 조건이 와도 질문 원문은 유지된다. 빈 메뉴 목록만으로 메뉴 조건을 말하지 않은 경우와 등록을 확인하지 못한 경우를 구분할 수 없다.
+
+연결 단계에서는 검색 서비스가 실제 메뉴 목록으로 해석 객체를 초기화하고, 요청마다 위 결과를 검색 모듈에 전달해야 한다. 기훈님 쪽 `SentenceSearchFilter`는 현재 가격 상한을 받을 수 있다. 메뉴 OR와 가격 하한을 적용할 입력 연결은 검색 담당이 추가해야 한다. 이지님 쪽에서는 대시보드에 보여줄 방문 목적을 `purpose`의 키로 읽도록 연결한다. 이 결과는 전처리와 검색 사이의 내부 계약이다.
+
+이지님 [API 명세의 질문 해석 및 대시보드 예시](https://github.com/sesac-team04/project-01/blob/7de8b0a/docs/api-spec.md)에는 배열 형태의 `purpose`와 `mention.keyword = purpose[0]`가 남아 있다. 대시보드는 목적 객체의 키를 읽고, 검색은 값의 목록을 펼쳐 확장어로 사용하도록 소비 측 계약을 맞춰야 한다. 여러 목적 중 하나만 `mention.keyword`로 보여줄 때의 선택 기준은 별도로 합의한다. 해당 API 예시의 재작성된 `semantic_query`는 검색 모듈이 재작성을 연결한 이후에 해당한다.
+
 ## 팀 검색에 연결
 
 검색 모듈을 함께 실행하는 환경에서는 `build_search_query()`로 원문, 확장어, 방문 목적 태그를 `SearchQueryInput`으로 만들 수 있다. 검색 모듈을 가져오는 시점은 함수 호출 시다.
