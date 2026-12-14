@@ -77,19 +77,32 @@ _MVP_AMOUNT = re.compile(
     rf"\s*(?:원(?![0-9a-z])|(?=[~∼–—-]))"
 )
 _MVP_RANGE_JOIN = re.compile(r"\s*(?:[~∼–—-]|(?P<word>부터|에서))\s*")
-_MVP_RANGE_END = {"부터": "까지", "에서": "사이"}
+_MVP_PRICE_SUFFIX = (
+    r"(?:이어야(?:\s*해)?|여야(?:\s*해)?|이하여야(?:\s*해)?|미만이어야(?:\s*해)?|"
+    r"이어도|여도|이라도|이었으면|였으면|았으면|었으면|"
+    r"이면서|이거나|거나|인데|이고|이며|이면|으려면|으면|으면서|"
+    r"으로는|으로|로는|로|하는|은|는|을|인|에|다|고|아야|어야|야)?"
+)
 _MVP_PRICE_COMPARISON = re.compile(
     r"\s*(?:(?:을|를|이|가)\s*)?(?:"
-    r"(?P<le>넘지\s*않|초과하지\s*않|(?:이하|이내)(?!\s*(?:가\s*)?아니)|초과\s*(?:가\s*)?아닌)"
-    r"|(?P<lt>(?:채\s*)?안\s*되|보다\s*(?:저렴한|저렴하|싼)|미만(?!\s*(?:이\s*)?아니)|이상\s*(?:이\s*)?아닌)"
+    r"(?P<le>안\s*넘(?:기)?|넘(?:기)?지\s*않|초과하지\s*않|"
+    r"(?:넘기?|초과하)면\s*안\s*(?:되|돼)|보다\s*(?:비싸지|높지)\s*않|"
+    r"(?:이하|이내)(?!\s*(?:가\s*)?아니)|초과\s*(?:가\s*)?아닌)"
+    r"|(?P<lt>(?:채\s*)?안\s*되|보다\s*(?:더\s*)?(?:저렴한|저렴하|싼|낮은|낮)|"
+    r"아래|미만(?!\s*(?:이\s*)?아니)|이상\s*(?:이\s*)?아닌)"
     r"|(?P<ge>밑돌지\s*않|이상(?!\s*(?:이\s*)?아니)|미만\s*(?:이\s*)?아닌)"
-    r"|(?P<gt>넘|초과(?!\s*(?:가\s*)?아니)|(?:이하|이내)\s*(?:가\s*)?아닌))"
-    r"(?:이어도|여도|이라도|이었으면|였으면|이면서|이거나|거나|"
-    r"인데|이고|이며|이면|으로는|으로|로는|로|하는|은|는|을|인|에|다|고|아야|어야)?"
-    r"(?![0-9a-z가-힣])"
+    r"|(?P<gt>넘|웃돌|보다\s*(?:더\s*)?(?:비싼|비싸|높은|높)|"
+    r"초과(?!\s*(?:가\s*)?아니)|(?:이하|이내)\s*(?:가\s*)?아닌))"
+    rf"(?P<ending>{_MVP_PRICE_SUFFIX})(?![0-9a-z가-힣])"
+)
+_MVP_RANGE_END = re.compile(
+    r"\s*(?:까지|사이)(?:(?:이었|였)?으면|(?:이)?어야(?:\s*해)?|"
+    r"의|인|에|로|만|이면|면|여도|라도|라면)?(?![0-9a-z가-힣])"
 )
 _MVP_PRICE_PREFIX = re.compile(r"(최소|적어도|최대|기껏해야)\s*$")
-_MVP_BUDGET = re.compile(r"예산|한도|쓸|쓰고|쓸 수|지불|낼|사용할")
+_MVP_BUDGET = re.compile(r"예산|한도|쓸|쓰고|지불|낼|사용할|생각(?:하고|이)|가능|감당|메뉴\s*당|한\s*(?:잔|그릇|접시)에")
+_MVP_START_PRICE = re.compile(r"(?:메뉴|요리|음식|식사|정식|세트)(?:\s*가격)?\s*(?:은|는|이|가)?\s*$")
+_MVP_PRICE_HESITATION = re.compile(r"\s*(?:부담|비싸|곤란|싫|어려|무리)")
 _MVP_AMBIGUOUS_PRICE = re.compile(r"\s*(?:대|쯤|정도|가량|안쪽|전후|내외)")
 _PRICE_ALTERNATIVE = re.compile(
     r"(?<![0-9a-z가-힣])(?:또는|혹은|아니면)(?![0-9a-z가-힣])|이거나|거나|이어도|여도|이라도"
@@ -98,19 +111,23 @@ _MVP_PRICE_ALTERNATIVE_TAIL = re.compile(r"\s*(?:또는|혹은|아니면)\s+(?=�
 _MVP_PRICE_AND_GAP = re.compile(r"(?:\s|,|그리고|동시에)*")
 _MVP_PRICE_EXCLUSION = re.compile(
     r"\s*,?\s*(?:(?:그런\s*)?(?:곳|데|식당|조건|메뉴)\s*)?(?:은|는|을|를)?"
-    r"\s*(?:제외|빼(?:고|줘|고서)|말고|대신|피하고|싫|필요\s*없|원하지\s*않)"
+    r"\s*(?:제외|빼(?:고|줘|고서)|말고|대신|피하고|싫|필요\s*없|원하지\s*않|불가능|안\s*(?:돼|되))"
 )
 _MVP_PRICE_CLAUSE_BREAK = re.compile(r"[,;!?]|\.(?![0-9])|(?:그리고|하지만|반면)\s+")
 _MVP_NON_MENU_PRICE = re.compile(
-    r"(?<![0-9a-z가-힣])(?:배달\s*(?:료|비|팁|비용)|배송\s*(?:료|비)|"
-    r"할인(?:액|금액)?|쿠폰(?:액|금액)?|(?:예약|포장|서비스)\s*(?:료|비)|"
-    r"총액|총\s*(?:예산|식사\s*비용|식비|비용)?|전체\s*(?:식사\s*)?(?:예산|식비|비용|금액)|합쳐|합산|"
-    r"(?:인당|1인당)\s*(?:전체|총)|(?:일행|전원|[0-9]+\s*명|[둘셋넷]이|두\s*명)"
-    r"\s*(?:이서\s*)?(?:합쳐|합해서|전체|총|기준))"
+    r"(?<![0-9a-z가-힣])(?:"
+    r"(?P<fee>(?:배달|배송|주차|예약|포장|서비스|이용)\s*(?:료|비용|비|요금|팁)|주차권)"
+    r"|(?P<discount>할인(?:액|금액)?|쿠폰(?:액|금액)?)"
+    r"|(?P<total>총액|총\s*(?:예산|(?:식사|주문)\s*(?:비용|금액)|식비|비용)?|"
+    r"전체\s*(?:(?:식사|주문)\s*)?(?:예산|식비|비용|금액)|합쳐|합산|"
+    r"(?:테이블|일행|인원)(?:\s*당|\s*전체)?\s*(?:최소\s*주문|총액|총\s*금액)|"
+    r"(?:일행|전원|[0-9]+\s*명|[둘셋넷]이|두\s*명)\s*(?:이서\s*)?(?:합쳐|합해서|전체|총|기준)))"
     r"(?=\s|에|은|는|이|가|를|을|도|되|받|$)"
 )
 _MVP_MENU_PRICE_GAP = re.compile(
-    r"\s*(?:은|는|이|가|의)?\s*(?:(?:메뉴\s*)?가격\s*(?:은|는|이|가|만)?\s*)?"
+    r"\s*(?:은|는|이|가|의)?\s*"
+    r"(?:(?:한|1)\s*(?:개|그릇|접시|잔|판|줄|인분)\s*(?:에|은|는|이|가)?\s*)?"
+    r"(?:(?:메뉴\s*)?가격\s*(?:은|는|이|가|만)?\s*)?"
     r"(?:(?:최소|적어도|최대|기껏해야)\s*)?"
 )
 _MVP_PRICE_SUBJECT = re.compile(
@@ -143,11 +160,63 @@ def _limit_value(match: re.Match[str]) -> tuple[Decimal, str]:
     return Decimal(text.replace(",", "")) * _MULTIPLIERS[unit], unit
 
 
+_MVP_WON_NUMBER = re.compile(_NUMBER)
+_MVP_SMALL_WON_UNITS = {"천": 1000, "백": 100, "십": 10}
+_MVP_WON_UNIT_TOKEN = re.compile(r"([^천백십]*)([천백십])")
+
+
+def _mvp_won_number(text: str) -> Decimal | None:
+    text = text.strip()
+    if text in _KOREAN_DIGITS:
+        return Decimal(_KOREAN_DIGITS[text])
+    if _MVP_WON_NUMBER.fullmatch(text):
+        return Decimal(text.replace(",", ""))
+    return None
+
+
+def _mvp_won_block(text: str) -> Decimal | None:
+    """Read a plain amount or descending 천/백/십 components with an optional remainder."""
+    # A standalone multiplier, such as 12천 원, also allows a multi-digit coefficient.
+    if scaled := re.fullmatch(r"(.+?)\s*천", text.strip()):
+        coefficient = _mvp_won_number(scaled[1])
+        if coefficient is not None:
+            return coefficient * 1000
+    amount = Decimal(0)
+    ceiling = None
+    end = 0
+    for match in _MVP_WON_UNIT_TOKEN.finditer(text):
+        unit = _MVP_SMALL_WON_UNITS[match[2]]
+        coefficient = _mvp_won_number(match[1]) if match[1].strip() else Decimal(1)
+        if coefficient is None or coefficient <= 0 or (ceiling is not None and unit >= ceiling):
+            return None
+        if coefficient >= 10 or (coefficient % 1 and text[match.end():].strip()):
+            return None
+        amount += coefficient * unit
+        ceiling = unit
+        end = match.end()
+    remainder = text[end:].strip()
+    if not remainder:
+        return amount if end else None
+    value = _mvp_won_number(remainder)
+    if value is None or (ceiling is not None and (value >= ceiling or value % 1)):
+        return None
+    return amount + value
+
+
 def _mvp_price_value(amount: str, *, range_start: bool = False) -> Decimal | None:
-    if range_start and not amount.endswith("원"):
-        amount += "원"
-    match = _LIMIT.fullmatch(f"{amount} 이하")
-    return _limit_value(match)[0] if match is not None else None
+    amount = amount.strip()
+    if amount.endswith("원"):
+        amount = amount[:-1]
+    elif not range_start:
+        return None
+    if "만" not in amount:
+        return _mvp_won_block(amount)
+    high, low = amount.split("만", 1)
+    major = _mvp_won_block(high) if high.strip() else Decimal(1)
+    minor = _mvp_won_block(low) if low.strip() else Decimal(0)
+    if major is None or minor is None or minor >= 10000 or (major % 1 and low.strip()):
+        return None
+    return major * 10000 + minor
 
 
 def _mvp_integer_bounds(amount: Decimal, operator: str) -> tuple[int | None, int | None]:
@@ -160,7 +229,9 @@ def _mvp_integer_bounds(amount: Decimal, operator: str) -> tuple[int | None, int
     return None, floor(amount)
 
 
-def _mvp_price_conditions(query: str) -> Iterable[_MvpPriceCondition]:
+def _mvp_price_conditions(
+    query: str, mentions: tuple["MenuMention", ...],
+) -> Iterable[_MvpPriceCondition]:
     amounts = list(_MVP_AMOUNT.finditer(query))
     consumed = 0
     for index, match in enumerate(amounts):
@@ -183,16 +254,16 @@ def _mvp_price_conditions(query: str) -> Iterable[_MvpPriceCondition]:
             if upper_value is None or _MVP_AMBIGUOUS_PRICE.match(query, following.end()):
                 continue
             end = following.end()
-            marker = _MVP_RANGE_END.get(connector["word"])
-            if marker:
-                terminator = re.match(rf"\s*{marker}(?:의|인|에|로|이면)?(?![0-9a-z가-힣])", query[end:])
+            word_range = connector["word"] is not None
+            if word_range:
+                terminator = _MVP_RANGE_END.match(query, end)
                 if terminator is None:
                     continue
-                end += terminator.end()
+                end = terminator.end()
             elif between := re.match(r"\s*사이(?:의|에|인)?(?![0-9a-z가-힣])", query[end:]):
                 end += between.end()
-            comparison = _MVP_PRICE_COMPARISON.match(query, end) if not marker else None
-            operator = comparison.lastgroup if comparison else "le"
+            comparison = _MVP_PRICE_COMPARISON.match(query, end) if not word_range else None
+            operator = next(op for op in ("le", "lt", "ge", "gt") if comparison[op]) if comparison else "le"
             if operator not in ("le", "lt") or value > upper_value:
                 continue
             maximum = _mvp_integer_bounds(upper_value, operator)[1]
@@ -204,19 +275,35 @@ def _mvp_price_conditions(query: str) -> Iterable[_MvpPriceCondition]:
             continue
         comparison = _MVP_PRICE_COMPARISON.match(query, end)
         if comparison:
-            minimum, maximum = _mvp_integer_bounds(value, comparison.lastgroup)
+            operator = next(op for op in ("le", "lt", "ge", "gt") if comparison[op])
+            if operator == "gt" and comparison["ending"] in {"으면", "이면"} and _MVP_PRICE_HESITATION.match(
+                query, comparison.end(),
+            ):
+                continue
+            minimum, maximum = _mvp_integer_bounds(value, operator)
             yield _MvpPriceCondition(
                 start, comparison.end(), minimum, maximum, bool(_PRICE_ALTERNATIVE.search(comparison[0])),
             )
         elif not _MVP_AMBIGUOUS_PRICE.match(query, end):
             clause = _MVP_PRICE_CLAUSE_BREAK.split(query[:start])[-1]
             prefix = _MVP_PRICE_PREFIX.search(clause)
-            until = re.match(r"\s*까지(?:만|는|로)?(?![0-9a-z가-힣])", query[end:])
-            if prefix:
+            until = re.match(r"\s*까지(?:만|는|로|인)?(?![0-9a-z가-힣])", query[end:])
+            starting = re.match(r"\s*부터(?:인|는|로)?(?![0-9a-z가-힣])", query[end:])
+            boundary = _MVP_PRICE_CLAUSE_BREAK.search(query, end)
+            tail = query[end:boundary.start() if boundary else len(query)]
+            named_menu = any(
+                mention.end <= start and _MVP_MENU_PRICE_GAP.fullmatch(query[mention.end:start])
+                for mention in mentions
+            )
+            if prefix and not starting and not until:
                 operator = "ge" if prefix[1] in ("최소", "적어도") else "le"
                 yield _MvpPriceCondition(start, end, *_mvp_integer_bounds(value, operator))
-            elif until and _MVP_BUDGET.search(clause + query[end:end + until.end() + 24]):
+            elif until and (_MVP_BUDGET.search(clause + " " + tail) or named_menu):
                 yield _MvpPriceCondition(start, end + until.end(), None, floor(value))
+            elif starting and (named_menu or _MVP_START_PRICE.search(clause)):
+                after_start = tail[starting.end():]
+                if not re.match(r"\s*(?:[0-9일이삼사오육칠팔구십백천만억조원]|[+−-])", after_start):
+                    yield _MvpPriceCondition(start, end + starting.end(), ceil(value), None)
 
 
 def _mvp_price_targets(
@@ -264,7 +351,7 @@ def extract_mvp_price_bounds(
     """Return inclusive whole-won bounds that can apply to every alternative menu."""
     normalized = normalize(query)
     mentions = tuple(menu_mentions)
-    conditions = list(_mvp_price_conditions(normalized))
+    conditions = list(_mvp_price_conditions(normalized, mentions))
     by_target = defaultdict(list)
     previous = None
     previous_target = frozenset()
@@ -279,10 +366,20 @@ def extract_mvp_price_bounds(
         before = normalized[left:condition.start]
         after = normalized[condition.end:right]
         previous_end = condition.end
-        if _MVP_PRICE_EXCLUSION.match(trailing) or _MVP_NON_MENU_PRICE.search(before):
+        if _MVP_PRICE_EXCLUSION.match(trailing) or _MVP_NON_MENU_PRICE.match(after.lstrip()):
             continue
-        if _MVP_NON_MENU_PRICE.match(after.lstrip()):
-            continue
+        fees = list(_MVP_NON_MENU_PRICE.finditer(before))
+        if fees:
+            fee_end = left + fees[-1].end()
+            menu_after_fee = any(
+                fee_end <= mention.start and mention.end <= condition.start
+                and _MVP_MENU_PRICE_GAP.fullmatch(normalized[mention.end:condition.start])
+                for mention in mentions
+            )
+            after_fee = normalized[fee_end:condition.start]
+            fee_separated = re.match(r"\s*(?:은|는|을|를)?\s*(?:제외하고|빼고|별도로)", after_fee)
+            if not menu_after_fee and not _MVP_START_PRICE.search(after_fee) and not fee_separated:
+                continue
         gap = normalized[previous.end:condition.start] if previous else ""
         target = _mvp_price_targets(normalized, condition, left, right, mentions)
         if not target and _MVP_PRICE_AND_GAP.fullmatch(gap):
