@@ -12,7 +12,7 @@ from fastapi import FastAPI, Response
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.api import places, search
+from app.api import monthly_review_spikes, places, search
 from data.sql.db import get_engine
 from app.db.sentiment_repository import get_place_sentiment
 from app.services.hf_sentiment_service import aggregate_place
@@ -22,6 +22,7 @@ app = FastAPI(title="신촌 한 끼 API")
 
 app.include_router(search.router)
 app.include_router(places.router)
+app.include_router(monthly_review_spikes.router)
 
 @app.get("/health")
 def health(response: Response):
