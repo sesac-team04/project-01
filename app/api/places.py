@@ -9,6 +9,7 @@ from sqlalchemy import text
 
 from app.schemas.dashboard import DashboardResponse, QueryInsightsRequest, QueryInsightsResponse
 from app.services.dashboard_service import build_dashboard
+from app.services.query_insights_service import build_mention
 from data.sql.db import get_engine
 
 router = APIRouter(prefix="/api/v1/places")
@@ -32,4 +33,8 @@ def dashboard(place_id: str):
 
 @router.post("/{place_id}/query-insights", response_model=QueryInsightsResponse)
 def query_insights(place_id: str, request: QueryInsightsRequest):
-    return QueryInsightsResponse(mention=None)
+    with get_engine().connect() as connection:
+        place = connection.execute(PLACE_QUERY, {"place_id": place_id}).mappings().one_or_none()
+    if place is None:
+        raise HTTPException(status_code=404, detail="매장을 찾지 못했어요.")
+    return QueryInsightsResponse(mention=build_mention(place_id, request.query))
