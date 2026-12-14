@@ -65,29 +65,72 @@ _PURPOSE_WORD = r"[0-9a-z가-힣]"
 _MVP_SUFFIXES = (
     *_PURPOSE_SUFFIXES, "하러", "하려는", "하려는데", "할래요", "하면서",
     "들이랑", "들과", "들하고", "들끼리",
+    "이라", "이라서", "이어서", "인데", "이지만", "어요", "아요", "어",
 )
 _MVP_SUFFIX_PATTERN = "|".join(map(re.escape, sorted(_MVP_SUFFIXES, key=len, reverse=True)))
 _MVP_CLAUSE_BREAK = re.compile(
     rf"[!?;。！？\n]+|(?<!\d)[,.]|[,.](?!\d)|"
     rf"(?<!{_PURPOSE_WORD})(?:그리고|하지만|그런데|반면에|또는|각각)(?!{_PURPOSE_WORD})"
 )
-_MVP_MEAL_ACTION = r"먹(?:을|기|으러|고\s+싶(?:어|은)|고|는|자)|식사(?:\s*(?:할|하기|하러|하는|하고))?"
+_MVP_MEAL_ACTION = (
+    r"먹(?:으려(?:는데|고|는|면)?|을|기|으러|고\s+싶(?:어|은)|고|는|자)|"
+    r"식사(?:\s*(?:할|하기|하러|하는|하고|하려(?:고)?))?|"
+    r"(?:한\s*끼|끼니)(?:를|는)?\s*(?:간단히\s*|빨리\s*)?"
+    r"해결(?:할|하기|하려(?:고)?|하고(?:\s+싶(?:어|은))?|하러)"
+)
+_MVP_SOCIAL_ACTION = r"(?:이야기|얘기|대화|수다)(?:를|을)?\s*(?:할|하기|하러|나눌|떨(?:\s*곳|고)?|하면서)"
+_MVP_GATHERING_ACTION = r"모(?:일|이기로|여(?:서)?|이는)|만날|회식할|모임|모실|참석할"
+_MVP_FRIEND = r"(?:소꿉친구|친구|동창|절친|베프|단짝)(?:들)?"
+_MVP_FAMILY = r"(?:가족|식구|사촌|친동생|남동생|여동생)(?:들)?"
+_MVP_COMPANION_PARTICLE = r"(?:이랑|랑|과|와|하고|이|가|끼리)"
 _MVP_CONTEXT_EVENT = re.compile(
     rf"(?<!{_PURPOSE_WORD})(?:"
     r"(?P<solo>혼자(?:서)?)|"
-    r"(?P<friends>친구(?:들)?(?:이랑|랑|과|와|하고|이|가))|"
-    r"(?P<family>가족(?:들)?(?:이랑|랑|과|와|하고|이|가))|"
+    rf"(?P<friends>{_MVP_FRIEND}{_MVP_COMPANION_PARTICLE})|"
+    rf"(?P<family>{_MVP_FAMILY}{_MVP_COMPANION_PARTICLE})|"
     rf"(?P<meal>{_MVP_MEAL_ACTION})|"
+    rf"(?P<social>{_MVP_SOCIAL_ACTION}|{_MVP_GATHERING_ACTION})|"
     r"(?P<drink>마실|마시러|마시고|마시기)|"
+    r"(?P<visit>갈\s*(?:곳|거야|예정))|"
     r"(?:공부|작업|회의|방문|구경|휴식)\s*(?:할|하기|하러|하는|하고)|"
     r"기다릴(?:게)?|기다리고|갈|가고|쉴|쉬러|앉을"
     rf")(?!{_PURPOSE_WORD})"
 )
 _MVP_COMPANION_PURPOSES = {"solo": "혼밥", "friends": "친구 모임", "family": "가족 식사"}
+# Input aliases used only in the MVP path; the shared dictionary and expansion remain unchanged.
+_MVP_PURPOSE_ALIASES = {
+    "기념일": ("생신",),
+    "공부·업무": ("일하려고", "일하려는데"),
+}
+_MVP_RELATION_ONLY = {
+    "친구 모임": re.compile(
+        rf"(?:(?:친한|오랜|단짝|고향|동네)\s+|(?:초등|중|고등|대)?학교\s+)?"
+        rf"{_MVP_FRIEND}(?:{_MVP_COMPANION_PARTICLE})?(?:\s*(?:같이|함께))?"
+    ),
+    "가족 식사": re.compile(rf"{_MVP_FAMILY}(?:{_MVP_COMPANION_PARTICLE})?(?:\s*(?:같이|함께))?"),
+}
+_MVP_COMPLETED_ACTIVITY = re.compile(
+    r"(?:끝(?:나고|나서|난\s*(?:뒤|후))|마치고|마친\s*(?:뒤|후)|마무리하고|"
+    r"마무리한\s*(?:뒤|후)|하다가|(?:나중에|이따가)\s*하고)"
+    rf"(?!{_PURPOSE_WORD})"
+)
+_MVP_COMPLETED_TAIL = re.compile(
+    rf"\s*(?:(?:은|는|이|가|을|를)\s*)?{_MVP_COMPLETED_ACTIVITY.pattern}"
+)
+_MVP_THIRD_PARTY_ACTIVITY = re.compile(
+    r"(?<![0-9a-z가-힣])(?:친구|동료|동생|가족|부모님|아버지|어머니)(?:가|은|는)"
+    r"[^.!?;。！？\n]{0,24}?(?:갔(?:다|대|다고|다는데)|갔다고\s*해서|"
+    r"했(?:다|대|다고|다는데)|한다는데|간다는데|할\s*거래)"
+)
+_MVP_CURRENT_ACTIVITY = re.compile(r"(?:나는|내가|저는|제가|오늘은\s*나|지금은\s*나)")
+_MVP_EVENT_BACKGROUND = re.compile(r"(?:선물\s*사러|가는\s*길|이지만|인데\s*오늘은)")
 _MVP_PURPOSE_EXCLUSION = re.compile(
     r"\s*(?:(?:할|하는|갈|가는|가고|먹을|먹기|먹고|마시기|마시고|식사하기)\s*)?"
     r"(?:(?:곳|식당|장소|자리|건|것|거)(?:은|는|이|가|을|를|도)?\s*)?"
-    r"(?:말고|빼고|제외(?:하고|해\s*줘)?|아니고|아닌|싫(?:어(?:서|요)?|지만|고)|"
+    r"(?:(?:은|는|이|가|을|를)\s*)?"
+    r"(?:말고|빼고|제외(?:하고|해\s*줘)?|아니고|아니라|아닌(?:데)?|아니야|아니에요|아닙니다|아니지만|"
+    r"안\s*(?:할래(?:요)?|해(?:요)?|할\s*거(?:야|예요))|하지\s*않(?:을|아(?:요)?|고)|"
+    r"싫(?:어(?:서|요)?|지만|고)|(?:필요|생각|계획|예정)(?:이|은|는)?\s*없(?:고|어(?:서|요)?|지만|는)|"
     r"(?:원하지|싶지)\s*않(?:아(?:서|요)?|고|지만|습니다))"
     rf"(?!{_PURPOSE_WORD})"
 )
@@ -102,7 +145,16 @@ _SCHOOL_FRIEND = re.compile(r"^(?:초등|중|고등|대)?학교 친구")
 
 _MVP_MEAL = re.compile(rf"(?<!{_PURPOSE_WORD})(?:{_MVP_MEAL_ACTION})(?!{_PURPOSE_WORD})")
 _MVP_MEAL_OR_MEETING = re.compile(
-    rf"(?<!{_PURPOSE_WORD})(?:{_MVP_MEAL_ACTION}|모일|모이기로|모여|모이는|만날|회식할|모임)(?!{_PURPOSE_WORD})"
+    rf"(?<!{_PURPOSE_WORD})(?:{_MVP_MEAL_ACTION}|{_MVP_GATHERING_ACTION}|{_MVP_SOCIAL_ACTION})(?!{_PURPOSE_WORD})"
+)
+_MVP_WORK_COMPANION = re.compile(
+    r"(?:(?:직장|회사|부서|팀|업무)\s*)?(?:동료|회사\s*사람|팀원|부서\s*사람)(?:들)?"
+    r"(?:이랑|랑|과|와|하고|끼리)?"
+)
+_MVP_WORK_ACTIVITY = re.compile(
+    rf"(?<!{_PURPOSE_WORD})(?P<meal>{_MVP_MEAL_ACTION}|회식(?:할|하러)|술\s*마실)"
+    rf"(?!{_PURPOSE_WORD})|(?<!{_PURPOSE_WORD})(?:회의|팀플|팀\s*프로젝트|공부|작업)"
+    rf"(?=\s|할|하러|하기|하는|$)"
 )
 _MVP_MEAL_LABELS = {"아침 식사", "점심 식사", "저녁 식사", "야식", "브런치"}
 _MVP_TIME = re.compile(
@@ -124,9 +176,14 @@ _MVP_TENS_PATTERN = "|".join(_MVP_NATIVE_TENS)
 _MVP_COUNT_VALUE = rf"(?:\d+|(?:{_MVP_TENS_PATTERN})(?:\s*(?:{_MVP_ONES_PATTERN}))?|[일이삼사오육칠팔구]?십[일이삼사오육칠팔구]?|[일이삼사오육칠팔구]|{_MVP_ONES_PATTERN})"
 _MVP_PEOPLE = re.compile(
     rf"(?<!{_PURPOSE_WORD})(?:총\s*)?(?P<lower>{_MVP_COUNT_VALUE})"
-    rf"(?:\s*(?:명\s*)?(?:[~～–-]|에서|부터)\s*(?P<upper>{_MVP_COUNT_VALUE}))?\s*명"
-    rf"(?:\s*(?P<limit>쯤|정도|이상|이하|미만|초과))?(?:이서|이랑|끼리|과는|과도|과|으로|로|이|가|은)?(?!{_PURPOSE_WORD})"
+    rf"(?:\s*(?:(?:명|분)\s*)?(?:[~～–-]|에서|부터)\s*(?P<upper>{_MVP_COUNT_VALUE}))?"
+    r"\s*(?P<unit>명|분)"
+    rf"(?:\s*(?P<limit>쯤|정도|이상|이하|미만|초과))?"
+    rf"(?P<particle>이서|이랑|끼리|과는|과도|과|으로|로|이|가|은|을|를)?(?!{_PURPOSE_WORD})"
 )
+_MVP_MINUTE_CONTEXT = re.compile(r"\s*(?:이내|이후|후|뒤|안에|정도면|동안|간|지나|걸리|기다리|남았)")
+_MVP_PERSON_CONTEXT = re.compile(r"모시|모실|모일|함께|같이|오실|오시|참석|동행")
+_MVP_COUNTED_RELATION = re.compile(rf"(?<!{_PURPOSE_WORD})(?:(?P<friends>{_MVP_FRIEND})|(?P<family>{_MVP_FAMILY}))\s*$")
 _MVP_CAPACITY = re.compile(r"(?:예약|입장|이용|수용)\s*(?:이\s*)?(?:가능|불가)|수용할|들어갈|앉을|까지\s*예약")
 _MVP_TIME_PRESSURE = re.compile(
     rf"(?<!{_PURPOSE_WORD})(?:시간(?:이)?\s*(?:없어서|없으니|촉박해서|촉박한데)|바빠서)(?!{_PURPOSE_WORD})"
@@ -311,15 +368,20 @@ def _mvp_meal_context_terms(query: str) -> dict[str, list[str]]:
         companion = None
         for event in _MVP_CONTEXT_EVENT.finditer(clause):
             if event.lastgroup in _MVP_COMPANION_PURPOSES:
-                companion = event
+                companion = event if _mvp_exclusion_end(clause, event.end()) is None else None
                 continue
             if companion is not None:
                 between = clause[companion.end():event.start()]
-                if event.lastgroup == "meal" and not _MVP_ALCOHOL_OR_DRINK.search(between):
+                ordinary_meal = event.lastgroup == "meal" and not _MVP_ALCOHOL_OR_DRINK.search(between)
+                friend_activity = companion.lastgroup == "friends" and event.lastgroup in {"social", "visit", "drink"}
+                family_visit = companion.lastgroup == "family" and event.lastgroup == "visit"
+                if ordinary_meal or friend_activity or family_visit:
                     label = _MVP_COMPANION_PURPOSES[companion.lastgroup]
                     terms.setdefault(label, []).append(clause[companion.start():event.end()])
                 elif companion.lastgroup == "solo" and event.lastgroup in {"meal", "drink"} and _MVP_SOLO_ALCOHOL.search(between):
                     terms.setdefault("혼술", []).append(clause[companion.start():event.end()])
+                if companion.lastgroup == "family" and event.lastgroup == "social":
+                    continue
             # A meal or a competing activity ends this companion's current context.
             companion = None
     return terms
@@ -423,23 +485,34 @@ def _mvp_situational_mentions(
     query: str, explicit_mentions: tuple[_MvpPurposeMention, ...],
 ) -> Iterator[_MvpPurposeMention]:
     for start, end in _mvp_clause_spans(query):
-        # Look for an actual meal or gathering after the stated party size.
+        # Link actual attendees to a meal or social activity in the same request.
         counts = list(_MVP_PEOPLE.finditer(query, start, end))
         for index, count in enumerate(counts):
             limit = counts[index + 1].start() if index + 1 < len(counts) else end
             action = _MVP_MEAL_OR_MEETING.search(query, count.end(), limit)
-            if count["limit"] in {"이하", "미만"}:
+            if action is None or count["limit"] in {"이하", "미만"}:
                 continue
-            lower = _mvp_people_count(count["lower"]) + (count["limit"] == "초과")
-            if not action or lower < 6 or (count["upper"] and _mvp_people_count(count["upper"]) < lower):
-                continue
-            if re.search(r"최대\s*$", query[start:count.start()]) or _MVP_CAPACITY.search(
-                query, count.end(), action.start(),
+            if count["unit"] == "분" and (
+                _MVP_MINUTE_CONTEXT.match(query, count.end(), limit)
+                or not (count["particle"] or _MVP_PERSON_CONTEXT.search(query, count.end(), action.end()))
             ):
                 continue
-            yield _MvpPurposeMention(
-                "단체 모임", "단체 모임", count.start(), action.end(), _mvp_exclusion_end(query, action.end()),
-            )
+            lower = _mvp_people_count(count["lower"]) + (count["limit"] == "초과")
+            if count["upper"] and _mvp_people_count(count["upper"]) < lower:
+                continue
+            if (
+                re.search(r"최대\s*$", query[start:count.start()])
+                or _MVP_CAPACITY.search(query, count.end(), action.start())
+                or re.match(r"\s*수\s*(?:있|없)", query[action.end():limit])
+            ):
+                continue
+            exclusion = _mvp_exclusion_end(query, action.end())
+            if lower >= 6:
+                yield _MvpPurposeMention("단체 모임", "단체 모임", count.start(), action.end(), exclusion)
+            relation = _MVP_COUNTED_RELATION.search(query, start, count.start())
+            if relation and (relation.lastgroup == "friends" or _MVP_MEAL.fullmatch(action[0])):
+                label = _MVP_COMPANION_PURPOSES[relation.lastgroup]
+                yield _MvpPurposeMention(label, label, relation.start(), action.end(), exclusion)
 
         clocks = list(_MVP_TIME.finditer(query, start, end))
         meals = list(_MVP_MEAL.finditer(query, start, end))
@@ -479,7 +552,13 @@ def _mvp_purpose_conditions(
     context_terms = _mvp_meal_context_terms(query)
     mentions = []
     for label, terms in inputs.items():
-        matches = list(_purpose_matches(query, terms, _mvp_purpose=True))
+        relation_only = _MVP_RELATION_ONLY.get(label)
+        matches = [
+            (term, match)
+            for term, match in _purpose_matches(query, (*terms, *_MVP_PURPOSE_ALIASES.get(label, ())), _mvp_purpose=True)
+            if not (relation_only and relation_only.fullmatch(term))
+            and not (label == "혼밥" and re.match(r"혼자(?:서)?(?:\s|$)", term) and not _MVP_MEAL.search(term))
+        ]
         contextual = [
             (term, match) for term, match in _purpose_matches(
                 query, context_terms.get(label, ()), _mvp_purpose=True,
@@ -490,9 +569,33 @@ def _mvp_purpose_conditions(
             )
         ]
         for term, match in (*matches, *contextual):
+            tail = query[match.end("term"):]
+            if _MVP_COMPLETED_TAIL.match(tail) or (
+                label == "뒤풀이" and _MVP_COMPLETED_ACTIVITY.search(term)
+            ):
+                continue
             ambiguous = _MVP_AMBIGUOUS_TERMS.get(label)
             if ambiguous and ambiguous.match(term):
                 continue
+            if label == "회식" and _MVP_WORK_COMPANION.fullmatch(term):
+                boundary = _MVP_CLAUSE_BREAK.search(query, match.end())
+                activity = _MVP_WORK_ACTIVITY.search(query, match.end(), boundary.start() if boundary else len(query))
+                if not activity or not activity["meal"]:
+                    continue
+            clause_start = max(
+                (boundary.end() for boundary in _MVP_CLAUSE_BREAK.finditer(query, 0, match.start())),
+                default=0,
+            )
+            clause_end_match = _MVP_CLAUSE_BREAK.search(query, match.end())
+            clause_end = clause_end_match.start() if clause_end_match else len(query)
+            clause = query[clause_start:clause_end]
+            reported_activity = _MVP_THIRD_PARTY_ACTIVITY.search(clause)
+            if reported_activity and reported_activity.start() <= match.start() - clause_start < reported_activity.end():
+                continue
+            if label == "기념일" and _MVP_EVENT_BACKGROUND.search(tail):
+                after_event = tail[_MVP_EVENT_BACKGROUND.search(tail).end():]
+                if _MVP_CURRENT_ACTIVITY.search(after_event) or re.search(r"혼자|혼밥|점심|저녁", after_event):
+                    continue
             if label == "빠른 식사" and _MVP_TIME_PRESSURE.fullmatch(term):
                 continue
             if label in _MVP_MEAL_LABELS and term in {"아침", "저녁"} and _MVP_TIME.match(query, match.start()):
@@ -508,6 +611,22 @@ def _mvp_purpose_conditions(
         mention for mention in _mvp_situational_mentions(query, tuple(mentions))
         if mention.label in inputs
     )
+    # If a clear, later café request names its own activity, prefer that activity over
+    # an earlier meal at a different place. Keep both when the question asks for both.
+    later_cafe_activity = re.search(
+        r"(?:카페|커피숍)[^.!?;。！？\n]{0,16}(?:에서|가서)[^.!?;。！？\n]{0,24}"
+        r"(?:공부|과제|일하|업무|쉬|작업)", query,
+    )
+    multi_place_request = re.search(
+        r"(?:식당|음식점)[^.!?;。！？\n]{0,20}(?:과|하고|및)[^.!?;。！？\n]{0,12}카페", query,
+    )
+    if later_cafe_activity and not multi_place_request:
+        cafe_start = later_cafe_activity.start()
+        earlier_meal_labels = _MVP_MEAL_LABELS | {"가족 식사", "친구 모임", "혼밥", "단체 모임", "회식"}
+        mentions = [
+            mention for mention in mentions
+            if not (mention.start < cafe_start and mention.label in earlier_meal_labels)
+        ]
     results = {label: ConditionMatch([], [], [], []) for label in inputs}
     for mention in mentions:
         result = results[mention.label]

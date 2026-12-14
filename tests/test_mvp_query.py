@@ -36,6 +36,41 @@ class MvpQueryTests(unittest.TestCase):
             },
         )
 
+    def test_price_applies_to_named_menu_and_preserves_purpose(self):
+        query = "데이트할 때 연어초밥은 12,400원을 넘지 않는 곳"
+        result = self.interpreter.interpret_query(query)
+        self.assertEqual(result["filters"], {
+            "menus": ["연어초밥"], "price_min": None, "price_max": 12400,
+        })
+        self.assertEqual(result["purpose"], _DATE)
+        self.assertEqual(result["raw_query"], query)
+        self.assertEqual(result["semantic_query"], query)
+
+    def test_menu_specific_prices_require_the_same_bounds_for_all_options(self):
+        for query, expected in (
+            ("연어초밥은 7800원 이내, 시오라멘은 9000원 이내", None),
+            ("연어초밥은 7800원 이내, 시오라멘은 7800원 이내", 7800),
+            ("연어초밥은 7800원 이내 또는 시오라멘", None),
+            ("연어초밥은 7800원 이내 또는 시오라멘은 7800원 이내", 7800),
+            ("연어초밥은 7800원 이내 또는 시오라멘은 9100원 이내", None),
+            ("연어초밥이나 시오라멘은 7600원 이내", 7600),
+            ("7600원 이내인 연어초밥이나 시오라멘", 7600),
+            ("6800원 이하인 연어초밥, 8900원 이하인 시오라멘", None),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(self.interpreter.interpret_query(query)["filters"], {
+                    "menus": ["연어초밥", "시오라멘"], "price_min": None, "price_max": expected,
+                })
+
+    def test_mixed_fee_and_named_menu_starting_price(self):
+        query = "주차 요금 3,500원 이하, 데이트는 아니고 혼자 먹으려는 시오라멘은 칠천오백 원부터"
+        self.assertEqual(self.interpreter.interpret_query(query), {
+            "raw_query": query,
+            "filters": {"menus": ["시오라멘"], "price_min": 7500, "price_max": None},
+            "purpose": {"혼밥": ["혼밥", "혼자 먹", "혼자 식사"]},
+            "semantic_query": query,
+        })
+
     def test_no_menu_condition(self):
         result = self.interpreter.interpret_query("1만원 이상 데이트할 곳")
         self.assertEqual(result["filters"], {"menus": [], "price_max": None, "price_min": 10000})
