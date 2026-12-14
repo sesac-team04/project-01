@@ -15,6 +15,10 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from data.sql.db import get_engine
 from app.db.sentiment_repository import get_place_sentiment
+from app.analysis.monthly_review_spikes import (
+    RestaurantNotFoundError,
+    analyze_monthly_review_spikes_for_place,
+)
 from app.services.hf_sentiment_service import aggregate_place
 from app.schemas.sentiment import PlaceSentimentSummary
 
@@ -80,3 +84,12 @@ def read_place_sentiment(place_id: str):
     if row is None:
         raise HTTPException(status_code=404, detail="매장을 찾지 못했어요.")
     return aggregate_place(row)
+
+
+@app.get("/api/analytics/monthly-review-spikes/{place_id}")
+def read_monthly_review_spikes(place_id: str):
+    """Return monthly review spike analysis for the selected restaurant only."""
+    try:
+        return analyze_monthly_review_spikes_for_place(place_id)
+    except RestaurantNotFoundError:
+        raise HTTPException(status_code=404, detail="매장을 찾지 못했어요.") from None

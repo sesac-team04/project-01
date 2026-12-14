@@ -48,6 +48,14 @@ FROM bounded AS b
 JOIN naver.restaurants AS r ON r.place_id = b.place_id
 ORDER BY b.place_id, b.month_start;
 """
+MONTHLY_REVIEW_BY_PLACE_SQL = MONTHLY_REVIEW_SQL.replace(
+    "WHERE rv.visit_date IS NOT NULL",
+    "WHERE rv.visit_date IS NOT NULL\n      AND rv.place_id = :place_id",
+)
+
+
+class RestaurantNotFoundError(LookupError):
+    """Raised when the requested place_id is absent from naver.restaurants."""
 
 
 def _month_string(value: Any) -> str:
@@ -150,6 +158,37 @@ def analyze_monthly_review_spikes(*, engine: Engine | None = None) -> dict[str, 
     try:
         with db_engine.connect() as connection:
             rows = pd.read_sql(text(MONTHLY_REVIEW_SQL), connection)
+    except SQLAlchemyError as exc:
+        raise RuntimeError("월별 리뷰 집계 중 DB 연결 또는 SQL 실행에 실패했습니다") from exc
+    return build_monthly_review_spike_result(rows)
+
+
+def analyze_monthly_review_spikes_for_place(
+    place_id: str,
+    *,
+    engine: Engine | None = None,
+) -> dict[str, Any]:
+    """Analyze one restaurant, filtering monthly aggregation in PostgreSQL.
+
+    Raises ``RestaurantNotFoundError`` only when the restaurant itself does not
+    exist. An existing restaurant with no dated reviews returns an empty
+    ``restaurants`` list, matching the full-analysis behavior for such data.
+    """
+    db_engine = engine or get_engine()
+    try:
+        with db_engine.connect() as connection:
+            exists = connection.execute(
+                text("SELECT 1 FROM naver.restaurants WHERE place_id = :place_id"),
+                {"place_id": str(place_id)},
+            ).scalar_one_or_none()
+            if exists is None:
+                raise RestaurantNotFoundError(str(place_id))
+
+            rows = pd.read_sql(
+                text(MONTHLY_REVIEW_BY_PLACE_SQL),
+                connection,
+                params={"place_id": str(place_id)},
+            )
     except SQLAlchemyError as exc:
         raise RuntimeError("월별 리뷰 집계 중 DB 연결 또는 SQL 실행에 실패했습니다") from exc
     return build_monthly_review_spike_result(rows)
