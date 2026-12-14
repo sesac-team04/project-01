@@ -14,7 +14,7 @@ from typing import Any
 from dotenv import load_dotenv
 
 from app.rag.search_pipeline import SearchRecommendationPipeline
-from app.schemas.api import SearchResponse
+from app.schemas.search import SearchResponse
 
 _PIPELINE_LOCK = threading.Lock()
 _DEFAULT_PIPELINE: SearchRecommendationPipeline | None = None
