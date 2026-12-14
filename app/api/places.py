@@ -15,11 +15,16 @@ from data.sql.db import get_engine
 router = APIRouter(prefix="/api/v1/places")
 
 PLACE_QUERY = text("""
-                   SELECT place_id,
-                          place_name AS name,
-                          category_name AS category
-                   FROM naver.restaurants
-                   WHERE place_id = :place_id
+                   SELECT r.place_id,
+                          r.place_name AS name,
+                          r.category_name AS category,
+                          r.one_liner,
+                          stats.total_review_count AS review_count,
+                          CAST(stats.photo_review_rate AS double precision) / 100 AS photo_ratio
+                   FROM naver.restaurants AS r
+                            LEFT JOIN naver.photo_review_rates AS stats
+                                      ON stats.place_id = r.place_id
+                   WHERE r.place_id = :place_id
                    """)
 
 @router.get("/{place_id}/dashboard", response_model=DashboardResponse)

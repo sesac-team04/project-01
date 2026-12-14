@@ -10,7 +10,7 @@
 | `GET` | `/api/analytics/monthly-review-spikes/{place_id}` | 매장의 월별 리뷰 수와 리뷰가 몰린 달을 반환 (임시, 대시보드 `trust`로 옮길 수 있음) | 구현 |
 | `GET` | `/health` | DB, 임베딩 테이블, 임베딩 모델이 요청을 처리할 준비가 됐는지 확인 | DB만 구현 |
 
-요청 본문이 있는 경우 `Content-Type: application/json`을 사용한다. 모든 API 응답은 JSON이며 `X-Request-ID` 응답 헤더로 로그와 연결한다 **(미구현)**. `place_id`와 `review_key`는 DB(`naver.restaurants.place_id`, `naver.reviews.review_key`)와 같은 문자열이고, 가격은 원 단위 정수다. 거리는 검색 조건과 화면에서 제외한다(YIJ-37). 아래 식당명과 값은 명세 설명용 예시다.
+요청 본문이 있는 경우 `Content-Type: application/json`을 사용한다. 모든 API 응답은 JSON이며 `X-Request-ID` 응답 헤더로 로그와 연결한다 **(미구현)**. `place_id`와 `review_key`는 DB(`naver.restaurants.place_id`, `naver.reviews.review_key`)와 같은 문자열이고, 가격은 원 단위 정수다. 거리는 검색 조건과 화면에서 제외한다(YIJ-37). 화면은 `frontend/`에 있고, 서버를 켜면 `/`에서 열린다. 주소에 `?place=<place_id>&q=<질문>`을 붙이면 검색을 건너뛰고 그 매장을 바로 연다. 아래 식당명과 값은 명세 설명용 예시다.
 
 ## 검색 `POST /api/v1/search`
 
@@ -125,7 +125,7 @@
 
 경로의 `place_id`에는 검색 응답의 `results[]`에 담긴 `place_id`를 전달한다. 매장 정보와 미리 집계한 리뷰 분석을 조회한다. 매장이 있으면 분석 데이터가 일부 비어 있어도 `200 OK`로 응답한다. 등록된 매장을 찾을 수 없는 경우에는 `404`를 반환한다.
 
-**현재 구현된 필드**: `place`(`place_id`, `name`, `category`), `reviews`, `word_cloud`, `sentiment`. 나머지 필드(`place.address`, `one_liner`, `review_count`, `review_count_label`, `recent_change`, `trust`, `evidence_reviews`)는 **(미구현)**이며 지금 응답에는 키 자체가 없다. [대시보드 서비스](../app/services/dashboard_service.py) · [응답 모델](../app/schemas/dashboard.py)
+**현재 구현된 필드**: `place`(`place_id`, `name`, `category`), `one_liner`, `review_count`, `photo_ratio`, `reviews`, `word_cloud`, `sentiment`. 나머지 필드(`place.address`, `review_count_label`, `recent_change`, `trust`, `evidence_reviews`)는 **(미구현)**이며 지금 응답에는 키 자체가 없다. [대시보드 서비스](../app/services/dashboard_service.py) · [응답 모델](../app/schemas/dashboard.py)
 
 ### 화면별 응답 필드
 
@@ -139,8 +139,9 @@
 | 매장 기본 정보 | `place.address` | `string` 또는 `null`. 매장 도로명 주소 **(미구현)** |
 | AI 한 줄 | `one_liner.text` | `string`. 미리 작성한 매장 소개 한 문장. 저장된 요약이 없으면 `one_liner`는 `null` |
 | AI 한 줄 | `one_liner.evidence_review_keys` | `string[]`. 한 줄 요약을 뒷받침하는 리뷰 ID 목록 |
-| 리뷰 요약 숫자 | `review_count` | 0 이상의 `integer`. 수집한 리뷰 수 |
-| 리뷰 요약 숫자 | `review_count_label` | 선택 `string`. 수집 상한을 표기할 때 `500개 이상`처럼 표시한다. 필드가 없으면 화면에서 `review_count`를 표시한다 |
+| 리뷰 요약 숫자 | `review_count` | 0 이상의 `integer` 또는 `null`. 수집한 리뷰 수 (`naver.photo_review_rates.total_review_count`) |
+| 리뷰 요약 숫자 | `photo_ratio` | `0`~`1` 범위의 `number` 또는 `null`. 사진이 있는 리뷰 비율 (`naver.photo_review_rates.photo_review_rate` ÷ 100). 신뢰도 카드의 사진 리뷰 값으로도 쓴다 |
+| 리뷰 요약 숫자 | `review_count_label` | **(미구현)** 선택 `string`. 수집 상한을 표기할 때 `500개 이상`처럼 표시한다. 필드가 없으면 화면에서 `review_count`를 표시한다 |
 | 최근 달라진 점 | `recent_change.status` | `string`. 변화 감지(`detected`), 뚜렷한 변화 없음(`none`), 판단할 자료 부족(`insufficient_data`) |
 | 최근 달라진 점 | `recent_change.headline`, `recent_change.detail` | 각각 `string` 또는 `null`. 변화 카드의 제목과 설명 |
 | 최근 달라진 점 | `recent_change.comparison.topic`, `recent_change.comparison.polarity` | 각각 `string`. 비교하는 주제와 칭찬(`positive`)·불만(`negative`) 구분 |
@@ -264,7 +265,7 @@
 
 세 영역은 YIJ-41에서 만든다. 감성 분석(YIJ-39)·신뢰도(YIJ-40)와 공통 베이스 테이블을 함께 쓴다. [ERD 초안](erd.md)
 
-- `one_liner`는 매장마다 LLM을 한 번 호출해 미리 만들어 저장하는 소개 문장이다. 근거 구절이 리뷰 원문에 있는지 확인한 뒤 저장한다. 저장된 요약이 없으면 `null`이다.
+- `one_liner`는 매장마다 LLM을 한 번 호출해 미리 만들어 `naver.restaurants.one_liner`(jsonb)에 저장한 소개 문장이다. 근거 구절이 리뷰 원문에 있는지 확인한 뒤 저장한다. 저장된 요약이 없으면 `null`이다. [생성 스크립트](../scripts/generate_restaurant_one_liners.py)
 - `recent_change`는 월별 키워드 집계(`place_monthly_keywords`)에서 최근 기간과 이전 기간의 키워드별 칭찬·불만 비율을 비교한다. 화면은 두 기간의 `mention_count / review_count`로 기간별 비율을 그린다. 제목과 설명 문장만 LLM이 쓴다. 변화가 없거나 표본이 부족하면 `comparison`은 `null`이다.
 - `word_cloud`는 `naver.review_sentiments`의 `keywords` 배열(리뷰별 명사 키워드, kiwipiepy 추출)을 매장 단위로 펼쳐 만든다. 분류가 끝난(`status = 'completed'`) 리뷰만 쓴다. `mention_count`는 그 단어가 들어간 리뷰 수, `positive_count`·`negative_count`는 그중 `Positive`·`Negative`로 분류된 리뷰 수다. `mention_count` 내림차순(같으면 단어순)으로 최대 30개를 반환한다. 대표 리뷰는 해당 감성 확률이 가장 높은 리뷰이고, 없으면 `null`이다. 키워드가 없으면 `[]`다. [키워드 집계](../app/services/dashboard/keywords.py)
 - 세 영역에서 인용하는 리뷰 키도 같은 응답의 `evidence_reviews`에 연결한다.

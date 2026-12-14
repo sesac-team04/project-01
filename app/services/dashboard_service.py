@@ -11,10 +11,17 @@ from app.services.dashboard.reviews import load_display_reviews
 
 def build_dashboard(place: dict) -> DashboardResponse:
     place_id = place["place_id"]                # places.py가 넘겨준 매장 정보에서 ID 꺼내기
+    one_liner = place.pop("one_liner")
+    review_count = place.pop("review_count", None)
+    photo_ratio = place.pop("photo_ratio", None)
     keywords = load_keyword_counts(place_id)    # 키워드 집계는 한 번만 조회해서
+
     return DashboardResponse(
         place=place,
-        reviews=load_display_reviews(place_id),             # 카드 1: 리뷰 20건
+        one_liner=one_liner,
+        review_count=review_count,
+        photo_ratio=photo_ratio,
+        reviews=load_display_reviews(place_id),          # 카드 1: 리뷰 20건
         word_cloud=build_word_cloud(keywords),              # 카드 2: 워드클라우드 (집계 재사용)
         sentiment=build_sentiment(place_id, keywords),      # 카드 3: 감성 (집계 재사용)
     )

@@ -33,8 +33,15 @@ class Sentiment(BaseModel):
     praise: list[KeywordCount] = []
     complaints: list[KeywordCount] = []
 
+class OneLiner(BaseModel):
+    text: str
+    evidence_review_keys: list[str] = []
+
 class DashboardResponse(BaseModel):
     place: dict     # 나중에 Place 모델로 교체
+    one_liner: OneLiner | None = None
+    review_count: int | None = None
+    photo_ratio: float | None = None
     reviews: list[Review] = []
     word_cloud: list[WordCloudItem] = []
     sentiment: Sentiment | None = None

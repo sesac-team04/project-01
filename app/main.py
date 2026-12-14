@@ -17,6 +17,7 @@ from data.sql.db import get_engine
 from app.db.sentiment_repository import get_place_sentiment
 from app.services.hf_sentiment_service import aggregate_place
 from app.schemas.sentiment import PlaceSentimentSummary
+from fastapi.staticfiles import StaticFiles
 
 app = FastAPI(title="신촌 한 끼 API")
 
@@ -33,3 +34,5 @@ def health(response: Response):
         response.status_code = 503
         return {"status": "not_ready", "checks": {"database": False}}
     return {"status": "ready", "checks": {"database": True}}
+
+app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")
