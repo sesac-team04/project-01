@@ -322,7 +322,18 @@ def _mvp_price_targets(
     clause_head = query[left:condition.start]
     subject = _MVP_PRICE_SUBJECT.search(clause_head)
     if subject and subject["subject"] not in _MVP_GENERAL_PRICE_SUBJECTS:
-        return frozenset({subject["subject"]})
+        subject_name = subject["subject"]
+
+        # 실제 인식된 메뉴에 해당하는 경우에만 특정 메뉴 가격으로 처리
+        matched_names = {
+            name
+            for mention in mentions
+            for name in mention.names
+            if subject_name in name
+        }
+
+        if matched_names:
+            return frozenset(matched_names)
 
     # A modifier can precede the menu: "8천 원 이하인 수프, ...".
     qualified = re.search(r"인$", query[condition.start:condition.end])
