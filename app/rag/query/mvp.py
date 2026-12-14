@@ -53,7 +53,7 @@ class MvpQueryInterpreter:
             if name in resolved
             for spelling in self._registered_names[name]
         ]
-        price_min, price_max = extract_mvp_price_bounds(query)
+        price_min, price_max = extract_mvp_price_bounds(query, menu_mentions=menu.mentions)
         purpose = expand_mvp_visit_purpose(
             query,
             purpose_terms=settings["purpose_terms"],

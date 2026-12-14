@@ -310,3 +310,80 @@ class MvpPurposeTests(unittest.TestCase):
         ):
             with self.subTest(query=query):
                 self.assertEqual(analyze_purposes(query, **self.purpose_settings).tags, expected)
+
+
+    def test_occasion_inflection_does_not_force_unmentioned_purposes(self):
+        for query, expected in (
+            ("부모님 생신이라 가족끼리 밥 먹으려 해", {"기념일", "가족 식사"}),
+            ("부모님 생일이라서 가족끼리 밥 먹으려 해", {"기념일", "가족 식사"}),
+            ("오늘 첫 소개팅인데 조용한 곳을 찾고 있어", {"소개팅"}),
+            ("생신 자리는 필요 없고 저녁 식사할 곳", {"저녁 식사"}),
+            ("기념일은 아니지만 점심 먹을 곳", {"점심 식사"}),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(set(expand_mvp_visit_purpose(query, **self.purpose_settings)), expected)
+
+    def test_relationship_and_solitude_need_a_visit_activity(self):
+        for query, expected in (
+            ("동창들하고 저녁에 수다 떨 곳", {"친구 모임", "대화", "저녁 식사"}),
+            ("동창 얘기는 나중에 하고 혼자 갈 카페", set()),
+            ("친구 얘기를 하다가 혼자 쉬러 갈 곳", {"휴식"}),
+            ("사촌들이 모여서 점심 먹으려는 곳", {"가족 식사", "점심 식사"}),
+            ("사촌 근황을 찾아보다가 혼자 책 볼 카페", set()),
+            ("혼자 들러서 한 끼를 해결하고 싶어", {"혼밥"}),
+            ("혼자 카페에 갈 거야", set()),
+            ("혼자 방문하지만 식사는 안 해", set()),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(set(expand_mvp_visit_purpose(query, **self.purpose_settings)), expected)
+
+    def test_group_headcount_and_activity_scope(self):
+        for query, expected in (
+            ("다섯 분을 모실 저녁 식당", {"저녁 식사"}),
+            ("여섯 분을 모실 저녁 식당", {"단체 모임", "저녁 식사"}),
+            ("동창 여섯 명이 같이 이야기할 곳", {"친구 모임", "단체 모임", "대화"}),
+            ("여섯 분 후에 같이 밥 먹을 곳", set()),
+            ("최대 여섯 분까지 예약 가능한 식당", set()),
+            ("여섯 분 참석할 수 있는 카페", set()),
+            ("여섯 명이 식사할 곳 말고 데이트할 곳", {"데이트"}),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(set(expand_mvp_visit_purpose(query, **self.purpose_settings)), expected)
+
+    def test_completed_or_negated_activity_does_not_remove_another_purpose(self):
+        for query, expected in (
+            ("회의를 마치고 직장 동료랑 회식할 곳", {"회식"}),
+            ("직장 동료랑 실제로 회의할 카페", {"팀 프로젝트·회의"}),
+            ("운동을 마치고 혼자 한 끼 해결하려고 해", {"혼밥"}),
+            ("행사가 끝나고 뒤풀이할 식당", {"뒤풀이"}),
+            ("친구 6명과 저녁 먹으려 해. 회식은 아니야", {"친구 모임", "단체 모임", "저녁 식사"}),
+            ("회의는 안 할래. 친한 친구랑 디저트 먹을 곳", {"친구 모임", "간식·디저트"}),
+            ("회식할 계획은 없고 혼자 밥 먹을 곳", {"혼밥"}),
+            ("친구랑 말고 혼자 김밥 먹을 곳", {"혼밥"}),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(set(expand_mvp_visit_purpose(query, **self.purpose_settings)), expected)
+
+    def test_reported_third_party_and_background_events_are_not_current_purposes(self):
+        cases = (
+            ("친구가 회식 갔다는데 나는 카페에서 일하려고", {"공부·업무"}),
+            ("친구가 데이트 갔다고 해서 혼자 점심 먹을 곳을 찾아", {"혼밥", "점심 식사"}),
+            ("친구 회식 끝나고 동료들과 실제 회식할 식당", {"회식"}),
+            ("친구 생일이지만 오늘은 나 혼자 점심 먹을 곳", {"혼밥", "점심 식사"}),
+            ("친구 생일 선물 사러 가는 길에 혼자 밥 먹을 곳", {"혼밥"}),
+            ("친구 생일 축하 식사할 식당을 추천해 줘", {"기념일"}),
+            ("회의 끝나고 동료들과 저녁 회식할 장소", {"회식", "저녁 식사"}),
+            ("친구가 회식 간다는데 우리도 회식할 곳을 찾자", {"회식"}),
+        )
+        for query, expected in cases:
+            with self.subTest(query=query):
+                self.assertEqual(set(expand_mvp_visit_purpose(query, **self.purpose_settings)), expected)
+
+    def test_target_place_controls_which_activity_is_returned(self):
+        for query, expected in (
+            ("가족과 저녁 먹고 나서 혼자 카페에서 과제할 거야. 카페 추천해 줘", {"공부·업무"}),
+            ("친구랑 저녁 먹고 카페도 갈 곳 추천해 줘", {"친구 모임", "저녁 식사"}),
+            ("친구랑 저녁 먹을 식당과 혼자 공부할 카페를 모두 추천해 줘", {"친구 모임", "저녁 식사", "공부·업무"}),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(set(expand_mvp_visit_purpose(query, **self.purpose_settings)), expected)
