@@ -8,25 +8,23 @@
 담당: API·UI
 """
 
-
 from fastapi import FastAPI, Response
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api import monthly_review_spikes, places, search
 from data.sql.db import get_engine
-from app.api.dashboard import router as dashboard_router
-from app.api.monthly_review_spikes import router as monthly_review_spikes_router
-from app.api.search import router as search_router
+from app.db.sentiment_repository import get_place_sentiment
+from app.services.hf_sentiment_service import aggregate_place
+from app.schemas.sentiment import PlaceSentimentSummary
 
+app = FastAPI(title="신촌 한 끼 API")
 
-app = FastAPI()
-app.include_router(search_router)
-app.include_router(dashboard_router)
-app.include_router(monthly_review_spikes_router)
+app.include_router(search.router)
+app.include_router(places.router)
+app.include_router(monthly_review_spikes.router)
 
-# 헬스체크
-
-@app.get("/health") # 현재 DB만
+@app.get("/health")
 def health(response: Response):
     try:
         with get_engine().connect() as connection:

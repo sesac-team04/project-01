@@ -1,20 +1,17 @@
-"""검색 요청 입력을 검증하는 API."""
+"""POST /api/v1/search 라우터.
 
-from typing import Annotated
+- 요청 검증은 schemas/search.py, 처리는 services/search_service.py에 맡긴다.
+"""
+
 
 from fastapi import APIRouter
-from pydantic import BaseModel, StringConstraints
+from app.schemas.search import SearchRequest, SearchResponse
+from app.services.search_service import search_places
 
-router = APIRouter()
-
-
-class SearchRequest(BaseModel):
-    query: Annotated[
-        str,
-        StringConstraints(strip_whitespace=True, min_length=5, max_length=200),
-    ]
+router = APIRouter(prefix="/api/v1")
 
 
-@router.post("/api/v1/search")
-def search(request: SearchRequest) -> dict[str, str]:
-    return {"query": request.query}
+@router.post("/search", response_model=SearchResponse)
+def search(request: SearchRequest):
+    return search_places(request.query)
+
