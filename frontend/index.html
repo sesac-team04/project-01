@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>신촌 한 끼</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">신촌 한 끼</div>
+  <form class="query" id="searchForm">
+    <span class="q-label">내 질문</span>
+    <input id="queryInput" name="q" placeholder="예) 혼밥하기 좋은 2만원 이하 초밥집" autocomplete="off">
+    <button id="searchButton" type="submit">찾기</button>
+  </form>
+  <div class="legend"><i class="tag db">DB</i>미리 저장 <i class="tag live">검색</i>질문마다 생성</div>
+</header>
+
+<p class="status" id="status">찾고 싶은 식당을 질문으로 입력해 주세요.</p>
+
+<main class="page" id="page" hidden>
+  <!-- 매장 띠 -->
+  <section class="hero">
+    <div class="hero-id">
+      <p class="eyebrow"><span class="rank" id="rank">1위</span><span id="category"></span></p>
+      <h1 id="name"></h1>
+    </div>
+    <div class="hero-ai" id="oneLinerBox">
+      <span class="ai">AI 한 줄</span><i class="tag db">DB</i>
+      <p id="oneLiner"></p>
+    </div>
+    <div class="hero-stats">
+      <div class="stat"><span>리뷰 <i class="tag db">DB</i></span><strong id="reviewCount"></strong></div>
+      <div class="stat"><span>사진 리뷰 <i class="tag db">DB</i></span><strong id="photoRatio"></strong></div>
+      <div class="stat" id="focusStat"><span><em id="focusLabel"></em> <i class="tag live">검색</i></span><strong id="focusCount"></strong></div>
+    </div>
+  </section>
+
+  <!-- 3열 × 2행 -->
+  <section class="board">
+    <article class="card">
+      <header class="ch"><h2>내 질문에 맞을까?</h2><i class="tag live">검색</i></header>
+      <p class="reason" id="reason"></p>
+      <ul class="evidence" id="evidence"></ul>
+    </article>
+
+    <article class="card">
+      <header class="ch"><h2>리뷰에서 많이 말한 것</h2><i class="tag db">DB</i></header>
+      <div class="cloud" id="cloud"></div>
+      <p class="note cloud-pick" id="cloudPick"></p>
+    </article>
+
+    <article class="card">
+      <header class="ch"><h2>감성 분석</h2><span class="note" id="sentNote"></span><i class="tag db">DB</i></header>
+      <div id="sentBody">
+        <div class="sent-bar" id="sentBar"></div>
+        <div class="sent-legend" id="sentLegend"></div>
+        <div class="procon">
+          <div><h3 class="pro">많이 칭찬한 것</h3><div id="praise"></div></div>
+          <div><h3 class="con">많이 아쉬워한 것</h3><div id="complaints"></div></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <header class="ch"><h2>리뷰 믿어도 될까?</h2><span class="pill" id="trustStatus"></span><i class="tag db">DB</i></header>
+      <div class="signals" id="signals"></div>
+      <svg id="monthChart" viewBox="0 0 320 70" role="img" aria-label="월별 리뷰 수"></svg>
+      <p class="note" id="monthNote"></p>
+    </article>
+
+    <article class="card reviews-card">
+      <header class="ch"><h2 id="reviewsTitle">리뷰</h2><i class="tag db">DB</i></header>
+      <ul class="review-list" id="reviewList"></ul>
+    </article>
+  </section>
+</main>
+
+<div class="pop" id="pop" role="dialog" aria-live="polite"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
