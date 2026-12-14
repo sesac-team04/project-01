@@ -1,5 +1,6 @@
 from typing import Annotated
 from pydantic import BaseModel, StringConstraints
+from datetime import date
 
 Query = Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=200)]
 
@@ -12,8 +13,14 @@ class SearchResponse(BaseModel):
 
 # -------------------------------------------------------------------------
 
+class Review(BaseModel):
+    review_key: str
+    text: str
+    visit_date: date | None = None
+
 class DashboardResponse(BaseModel):
     place: dict     # 나중에 Place 모델로 교체
+    reviews: list[Review] = []
 
 # -------------------------------------------------------------------------
 
