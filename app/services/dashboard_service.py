@@ -9,13 +9,12 @@ from app.schemas.dashboard import DashboardResponse
 from app.services.dashboard.keywords import build_sentiment, build_word_cloud, load_keyword_counts
 from app.services.dashboard.reviews import load_display_reviews
 
-
 def build_dashboard(place: dict) -> DashboardResponse:
-    place_id = place["place_id"]
-    keywords = load_keyword_counts(place_id)
+    place_id = place["place_id"]                # places.py가 넘겨준 매장 정보에서 ID 꺼내기
+    keywords = load_keyword_counts(place_id)    # 키워드 집계는 한 번만 조회해서
     return DashboardResponse(
         place=place,
-        reviews=load_display_reviews(place_id),
-        word_cloud=build_word_cloud(keywords),
-        sentiment=build_sentiment(place_id, keywords),
+        reviews=load_display_reviews(place_id),             # 카드 1: 리뷰 20건
+        word_cloud=build_word_cloud(keywords),              # 카드 2: 워드클라우드 (집계 재사용)
+        sentiment=build_sentiment(place_id, keywords),      # 카드 3: 감성 (집계 재사용)
     )
