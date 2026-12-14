@@ -7,10 +7,9 @@
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import text
 
-from app.schemas.api import DashboardResponse, QueryInsightsRequest, QueryInsightsResponse
+from app.schemas.dashboard import DashboardResponse, QueryInsightsRequest, QueryInsightsResponse
+from app.services.dashboard_service import build_dashboard
 from data.sql.db import get_engine
-
-from app.services.dashboard_service import load_display_reviews
 
 router = APIRouter(prefix="/api/v1/places")
 
@@ -27,9 +26,9 @@ def dashboard(place_id: str):
     """예시값: 33525384"""
     with get_engine().connect() as connection:
         place = connection.execute(PLACE_QUERY, {"place_id": place_id}).mappings().one_or_none()
-        if place is None:
-            raise HTTPException(status_code=404, detail="매장을 찾지 못했어요.")
-        return DashboardResponse(place=dict(place))
+    if place is None:
+        raise HTTPException(status_code=404, detail="매장을 찾지 못했어요.")
+    return build_dashboard(dict(place))
 
 @router.post("/{place_id}/query-insights", response_model=QueryInsightsResponse)
 def query_insights(place_id: str, request: QueryInsightsRequest):
