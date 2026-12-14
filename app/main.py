@@ -9,24 +9,20 @@
 """
 
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, Response
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from data.sql.db import get_engine
-from app.db.sentiment_repository import get_place_sentiment
-from app.analysis.monthly_review_spikes import (
-    RestaurantNotFoundError,
-    analyze_monthly_review_spikes_for_place,
-)
-from app.services.hf_sentiment_service import aggregate_place
-from app.schemas.sentiment import PlaceSentimentSummary
-
-from typing import Annotated
-from pydantic import BaseModel, StringConstraints
+from app.api.dashboard import router as dashboard_router
+from app.api.monthly_review_spikes import router as monthly_review_spikes_router
+from app.api.search import router as search_router
 
 
 app = FastAPI()
+app.include_router(search_router)
+app.include_router(dashboard_router)
+app.include_router(monthly_review_spikes_router)
 
 # 헬스체크
 
@@ -39,57 +35,3 @@ def health(response: Response):
         response.status_code = 503
         return {"status": "not_ready", "checks": {"database": False}}
     return {"status": "ready", "checks": {"database": True}}
-
-
-# 사용자 쿼리 입력 검사
-
-class SearchRequest(BaseModel):
-
-    query: Annotated[
-        str,
-        StringConstraints(strip_whitespace=True, min_length=5, max_length=200),
-    ]
-
-@app.post("/api/v1/search")
-def search(request: SearchRequest):
-    return {"query": request.query}
-
-
-# 대시보드에 보여지는 값들
-
-@app.get("/api/v1/places/{place_id}/dashboard")
-def read_place_dashboard(place_id: str):
-    """예시값: 33525384"""
-    query = text("""
-                 SELECT place_id,
-                        place_name AS name,
-                        category_name AS category,
-                        COALESCE(road_address, lot_address) AS address
-                 FROM naver.restaurants
-                 WHERE place_id = :place_id
-                 """)
-    with get_engine().connect() as connection:
-        place = connection.execute(
-            query, {"place_id": place_id}
-        ).mappings().one_or_none()
-    if place is None:
-        raise HTTPException(status_code=404, detail="매장을 찾지 못했어요.")
-    return {"place": dict(place)}
-
-
-@app.get("/api/v1/places/{place_id}/sentiment", response_model=PlaceSentimentSummary)
-def read_place_sentiment(place_id: str):
-    """Return model-based review sentiment counts and place-local percentages."""
-    row = get_place_sentiment(place_id)
-    if row is None:
-        raise HTTPException(status_code=404, detail="매장을 찾지 못했어요.")
-    return aggregate_place(row)
-
-
-@app.get("/api/analytics/monthly-review-spikes/{place_id}")
-def read_monthly_review_spikes(place_id: str):
-    """Return monthly review spike analysis for the selected restaurant only."""
-    try:
-        return analyze_monthly_review_spikes_for_place(place_id)
-    except RestaurantNotFoundError:
-        raise HTTPException(status_code=404, detail="매장을 찾지 못했어요.") from None
