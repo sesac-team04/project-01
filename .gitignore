@@ -32,3 +32,7 @@ Thumbs.db
 
 # Personal AI agent local instructions
 GEMINI.md
+
+promotion_analysis.py
+sentiment_analysis.py
+test_db_connection.py
