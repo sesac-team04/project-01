@@ -1,3 +1,4 @@
+# 역할: 프로젝트 Python 실행·API·DB·ML 라이브러리 의존성을 한곳에서 관리한다.
 # Core & Environment
 python-dotenv>=1.0.1
 pydantic>=2.9.0
@@ -6,6 +7,8 @@ pydantic>=2.9.0
 pandas>=2.2.0
 numpy>=1.26.0
 scikit-learn>=1.5.0
+transformers>=4.45.0,<5.0.0
+# GPU note: install a CUDA-enabled PyTorch wheel separately for the local NVIDIA driver.
 
 # Database & Vector Store (PostgreSQL + pgvector)
 psycopg[binary]>=3.2.0
