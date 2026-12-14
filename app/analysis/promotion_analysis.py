@@ -15,7 +15,7 @@ Python 후보 표현 추출 → LLM 문맥 판별
   result = analyze_candidate_restaurants(["place_id_1", "place_id_2"])
   print(result)
 
-DB에서 전달된 place_id에 해당하는 리뷰만 조회해 메모리에 보관·분석한다.
+CSV 파일은 청크 단위로 읽고, 전달된 place_id에 해당하는 리뷰만 메모리에 보관·분석한다.
 """
 
 import hashlib
@@ -29,11 +29,21 @@ from typing import Any
 import pandas as pd
 from dotenv import load_dotenv
 from openai import OpenAI
-from data.sql.db import load_reviews as load_reviews_from_db
 
 BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
+REVIEW_FILENAMES = [
+    "reviews_part_1.csv",
+    "reviews_part_2.csv",
+    "reviews_part_3.csv",
+]
+REVIEW_FILES = [
+    (DATA_DIR / name) if (DATA_DIR / name).exists() else (BASE_DIR / name)
+    for name in REVIEW_FILENAMES
+]
 
 MODEL = "gpt-4o-mini"
+CSV_CHUNK_SIZE = 5000
 BATCH_SIZE = 25
 MAX_RETRIES = 3
 
@@ -86,18 +96,38 @@ def _load_client() -> OpenAI:
 
 
 def _load_candidate_reviews(place_ids: set[str]) -> pd.DataFrame:
-    """DB에서 요청한 식당들의 리뷰만 조회한다."""
-    if not place_ids:
+    """CSV를 청크로 읽으며 요청된 place_id의 리뷰만 추린다."""
+    frames = []
+    required_columns = {"place_id", "place_name", "review_text"}
+
+    for file_path in REVIEW_FILES:
+        if not file_path.exists():
+            raise FileNotFoundError(
+                f"리뷰 파일을 찾을 수 없습니다: {file_path}. data 폴더 또는 REVIEW_FILES 경로를 확인하세요."
+            )
+
+        # review_key는 내부 캐시 식별에만 사용하고 사용자 결과에는 노출하지 않는다.
+        header = pd.read_csv(file_path, nrows=0).columns.tolist()
+        missing = required_columns - set(header)
+        if missing:
+            raise ValueError(f"{file_path.name}에 필요한 컬럼이 없습니다: {sorted(missing)}")
+        usecols = [c for c in ["place_id", "place_name", "review_key", "review_text"] if c in header]
+
+        for chunk in pd.read_csv(
+            file_path,
+            usecols=usecols,
+            dtype={"place_id": "string", "place_name": "string", "review_key": "string", "review_text": "string"},
+            chunksize=CSV_CHUNK_SIZE,
+        ):
+            chunk["place_id"] = chunk["place_id"].fillna("").astype(str)
+            selected = chunk[chunk["place_id"].isin(place_ids)].copy()
+            if not selected.empty:
+                frames.append(selected)
+
+    if not frames:
         return pd.DataFrame(columns=["place_id", "place_name", "review_key", "review_text"])
 
-    reviews = load_reviews_from_db(place_ids=place_ids, text_only=True)
-    for column in ("place_id", "place_name", "review_key", "review_text"):
-        if column not in reviews:
-            reviews[column] = pd.NA
-    reviews = reviews[["place_id", "place_name", "review_key", "review_text"]].copy()
-    reviews["place_id"] = reviews["place_id"].astype("string")
-    reviews["place_name"] = reviews["place_name"].astype("string")
-    reviews["review_key"] = reviews["review_key"].astype("string")
+    reviews = pd.concat(frames, ignore_index=True)
     reviews["review_text"] = reviews["review_text"].fillna("").str.strip()
     reviews = reviews[reviews["review_text"] != ""].copy()
 

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>신촌 한 끼 · 리뷰 기반 맛집 검색</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="hero"><div class="wrap">
+  <div class="top"><div class="brand">신촌 한 끼</div><div class="coverage" id="coverage"></div></div>
+  <h1>오늘은 어디서 먹을까요?</h1>
+  <p>메뉴, 예산, 캠퍼스 거리로 찾고 리뷰 근거를 확인해 보세요.</p>
+  <form id="search" role="search">
+    <div class="searchbox"><input id="query" aria-label="맛집 검색어" maxlength="200" required value="혼밥하기 좋은 라멘집"><button id="submit" type="submit">검색</button></div>
+    <div class="examples">
+      <button type="button">혼밥하기 좋은 라멘집</button><button type="button">돈까스 9,500원 미만, 750m 이내</button>
+      <button type="button">아아 마실 곳</button><button type="button">속부담 없는 죽집</button><button type="button">룸이 있는 곳</button>
+    </div>
+    <label class="option"><input type="checkbox" id="ai" disabled><span>AI 의미 검색과 리뷰 요약 <small id="ai-caption">상위 후보 최대 3곳의 요약과 발췌 리뷰를 OpenAI에 전달합니다.</small></span></label>
+  </form>
+</div></header>
+<main class="wrap">
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+  <div id="results"></div>
+</main>
+<script src="/static/search.js"></script>
+</body>
+</html>

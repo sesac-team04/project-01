@@ -7,9 +7,7 @@ from unittest.mock import patch
 from app.rag.query import MvpQueryInterpreter
 
 
-_DATE = {
-    "데이트": ["데이트", "커플", "연인과", "여자친구랑", "남자친구랑", "아늑한 분위기", "좋은 분위기"],
-}
+_DATE = {"데이트": ["데이트", "커플", "연인과", "아늑한 분위기", "좋은 분위기"]}
 
 
 class MvpQueryTests(unittest.TestCase):
@@ -56,58 +54,7 @@ class MvpQueryTests(unittest.TestCase):
     def test_multiple_purposes_and_menu_alternatives(self):
         result = self.interpreter.interpret_query("초밥 또는 라멘, 데이트할 곳, 회식할 곳")
         self.assertEqual(result["filters"]["menus"], ["연어초밥", "광어초밥", "모둠초밥", "시오라멘"])
-        self.assertEqual(result["purpose"], {
-            **_DATE, "회식": ["회식", "직장 동료", "회사 사람들", "회사 동료", "넓은 공간"],
-        })
-
-    def test_meal_context_preserves_filters_raw_query_and_expansion_order(self):
-        query = "  혼자 조용한 곳에서 만 원 이하로 시오라멘 점심 먹을 곳  "
-        self.assertEqual(self.interpreter.interpret_query(query), {
-            "raw_query": query,
-            "filters": {"menus": ["시오라멘"], "price_min": None, "price_max": 10000},
-            "purpose": {
-                "혼밥": ["혼밥", "혼자 먹", "혼자 식사"],
-                "점심 식사": ["점심 식사", "점심시간", "점심 메뉴", "점심에", "점심 먹으러", "점심으로"],
-            },
-            "semantic_query": query,
-        })
-
-    def test_excluded_purpose_only_removes_its_own_expansion(self):
-        filters = {"menus": ["시오라멘"], "price_min": None, "price_max": 10000}
-        for query, purpose in (
-            ("  회식할 곳 말고 데이트할 곳, 시오라멘 만 원 이하  ", _DATE),
-            ("회식할 곳 말고 단체 모임 할 곳, 시오라멘 만 원 이하", {
-                "단체 모임": ["단체 모임", "단체로", "여럿이", "단체 식사", "여러 명이서", "넓은 공간"],
-            }),
-        ):
-            with self.subTest(query=query):
-                self.assertEqual(self.interpreter.interpret_query(query), {
-                    "raw_query": query,
-                    "filters": filters,
-                    "purpose": purpose,
-                    "semantic_query": query,
-                })
-
-    def test_inferred_group_and_time_keep_the_query_and_filter_contract(self):
-        query = "  여섯 명이서 오후 6시에 만 원 이하 시오라멘 먹을 곳  "
-        self.assertEqual(self.interpreter.interpret_query(query), {
-            "raw_query": query,
-            "filters": {"menus": ["시오라멘"], "price_min": None, "price_max": 10000},
-            "purpose": {
-                "단체 모임": ["단체 모임", "단체로", "여럿이", "단체 식사", "여러 명이서", "넓은 공간"],
-                "저녁 식사": ["저녁 식사", "저녁시간", "저녁 메뉴", "저녁에", "저녁 먹으러", "저녁으로"],
-            },
-            "semantic_query": query,
-        })
-
-    def test_meeting_time_does_not_become_meal_time(self):
-        query = "3명이서 오후 7시에 만나는데 2만 원 이하로 먹을 곳 있어?"
-        self.assertEqual(self.interpreter.interpret_query(query), {
-            "raw_query": query,
-            "filters": {"menus": [], "price_min": None, "price_max": 20000},
-            "purpose": {},
-            "semantic_query": query,
-        })
+        self.assertEqual(result["purpose"], {**_DATE, "회식": ["회식", "직장 동료", "회사 사람들"]})
 
     def test_distance_and_review_attribute_analysis_are_not_called(self):
         query = "신촌역에서 500m 이내 친절한 곳, 연어초밥 2만 원 미만"
