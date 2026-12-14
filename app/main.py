@@ -3,6 +3,7 @@
 - Lifespan에서 core/runtime.py로 DB·E5·Reranker를 한 번 조립한다.
 - api/의 라우터를 등록한다.
 - 요청마다 Request ID를 붙인다.
+- Hugging Face 감성 집계 조회 API를 제공한다.
 
 담당: API·UI
 """
@@ -13,6 +14,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from data.sql.db import get_engine
+from app.db.sentiment_repository import get_place_sentiment
+from app.services.hf_sentiment_service import aggregate_place
+from app.schemas.sentiment import PlaceSentimentSummary
 
 from typing import Annotated
 from pydantic import BaseModel, StringConstraints
@@ -67,3 +71,12 @@ def read_place_dashboard(place_id: str):
     if place is None:
         raise HTTPException(status_code=404, detail="매장을 찾지 못했어요.")
     return {"place": dict(place)}
+
+
+@app.get("/api/v1/places/{place_id}/sentiment", response_model=PlaceSentimentSummary)
+def read_place_sentiment(place_id: str):
+    """Return model-based review sentiment counts and place-local percentages."""
+    row = get_place_sentiment(place_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="매장을 찾지 못했어요.")
+    return aggregate_place(row)
