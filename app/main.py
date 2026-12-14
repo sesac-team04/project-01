@@ -3,6 +3,7 @@
 - Lifespan에서 core/runtime.py로 DB·E5·Reranker를 한 번 조립한다.
 - api/의 라우터를 등록한다.
 - 요청마다 Request ID를 붙인다.
+- Hugging Face 감성 집계 조회 API를 제공한다.
 
 담당: API·UI
 """
@@ -13,6 +14,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api import places, search
 from data.sql.db import get_engine
+from app.db.sentiment_repository import get_place_sentiment
+from app.services.hf_sentiment_service import aggregate_place
+from app.schemas.sentiment import PlaceSentimentSummary
 
 app = FastAPI(title="신촌 한 끼 API")
 
