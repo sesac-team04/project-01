@@ -62,6 +62,15 @@ class MvpQueryTests(unittest.TestCase):
                     "menus": ["연어초밥", "시오라멘"], "price_min": None, "price_max": expected,
                 })
 
+    def test_mixed_fee_and_named_menu_starting_price(self):
+        query = "주차 요금 3,500원 이하, 데이트는 아니고 혼자 먹으려는 시오라멘은 칠천오백 원부터"
+        self.assertEqual(self.interpreter.interpret_query(query), {
+            "raw_query": query,
+            "filters": {"menus": ["시오라멘"], "price_min": 7500, "price_max": None},
+            "purpose": {"혼밥": ["혼밥", "혼자 먹", "혼자 식사"]},
+            "semantic_query": query,
+        })
+
     def test_no_menu_condition(self):
         result = self.interpreter.interpret_query("1만원 이상 데이트할 곳")
         self.assertEqual(result["filters"], {"menus": [], "price_max": None, "price_min": 10000})
