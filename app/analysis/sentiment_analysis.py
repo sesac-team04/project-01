@@ -1,7 +1,7 @@
 """감성 분석	LLM API + Python	리뷰별 긍정·중립·부정 분류 및 비율
 
 검색 단계에서 place_id 목록을 전달받는다.
-DB에서 전달받은 식당의 리뷰를 조회하고 전처리한다.
+CSV 3개를 통합하고 리뷰를 전처리한다.
 전달받은 음식점의 리뷰만 필터링한다.
 각 음식점에서 최대 20건을 추출한다.
 기존 분석 결과가 있으면 재사용한다.
@@ -17,7 +17,6 @@ from pathlib import Path
 import pandas as pd
 from dotenv import load_dotenv
 from openai import OpenAI
-from data.sql.db import load_reviews as load_reviews_from_db
 
 
 # ==========================================
@@ -25,6 +24,7 @@ from data.sql.db import load_reviews as load_reviews_from_db
 # ==========================================
 
 BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
 
 load_dotenv()
 
@@ -60,9 +60,29 @@ OUTPUT_COLUMNS = [
 # 2. 리뷰 데이터 불러오기
 # ==========================================
 
-def load_reviews(place_ids=None):
-    """DB에서 리뷰를 읽고 분석에 필요한 유효 리뷰만 반환한다."""
-    reviews = load_reviews_from_db(place_ids=place_ids, text_only=True)
+def load_reviews():
+
+    files = [
+        DATA_DIR / "reviews_part_1.csv",
+        DATA_DIR / "reviews_part_2.csv",
+        DATA_DIR / "reviews_part_3.csv"
+    ]
+
+    dataframes = [
+        pd.read_csv(
+            file,
+            dtype={
+                "review_key": str,
+                "place_id": str
+            }
+        )
+        for file in files
+    ]
+
+    reviews = pd.concat(
+        dataframes,
+        ignore_index=True
+    )
 
     # 필수 정보가 없는 리뷰 제외
     reviews = reviews.dropna(
@@ -197,8 +217,8 @@ def analyze_candidate_restaurants(place_ids):
 
     print(f"검색 후보 음식점 수: {len(candidate_ids)}개")
 
-    # 검색 후보 식당의 리뷰만 DB에서 불러오기
-    reviews = load_reviews(candidate_ids)
+    # 전체 리뷰 데이터 불러오기
+    reviews = load_reviews()
 
     # 검색 후보에 해당하는 음식점 리뷰만 추출
     candidate_reviews = reviews[
