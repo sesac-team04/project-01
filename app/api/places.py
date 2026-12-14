@@ -10,6 +10,8 @@ from sqlalchemy import text
 from app.schemas.api import DashboardResponse, QueryInsightsRequest, QueryInsightsResponse
 from data.sql.db import get_engine
 
+from app.services.dashboard_service import load_display_reviews
+
 router = APIRouter(prefix="/api/v1/places")
 
 PLACE_QUERY = text("""
