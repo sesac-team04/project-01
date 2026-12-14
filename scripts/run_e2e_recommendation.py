@@ -44,7 +44,7 @@ def _load_menu_names(engine) -> list[str]:
 def main() -> None:
     parser = argparse.ArgumentParser(description="E2E 음식점 추천 실행")
     parser.add_argument("--query", type=str, default=DEFAULT_QUERY)
-    parser.add_argument("--mode", type=str, choices=("review", "sentence"), default="sentence")
+    parser.add_argument("--mode", type=str, choices=("review", "sentence"), default="review")
     parser.add_argument("--primary-top-k", type=int, default=5)
     parser.add_argument("--purpose-top-k", type=int, default=3)
     parser.add_argument("--max-per-restaurant", type=int, default=2)
