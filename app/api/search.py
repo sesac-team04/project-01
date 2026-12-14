@@ -6,10 +6,12 @@
 
 from fastapi import APIRouter
 from app.schemas.api import SearchRequest, SearchResponse
+from app.services.search_service import search_places
 
 router = APIRouter(prefix="/api/v1")
 
+
 @router.post("/search", response_model=SearchResponse)
 def search(request: SearchRequest):
-    return SearchResponse(results=[])
+    return search_places(request.query)
 
