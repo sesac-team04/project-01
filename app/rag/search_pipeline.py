@@ -1,7 +1,7 @@
 """검색·RAG 통합 진입점 (YIJ-38, docs/api-spec.md 검색 내부 흐름 1 - 4단계).
 
 질문 원문(str) -> 전처리(MvpQueryInterpreter)
- -> 듀얼 벡터 검색(DualPgVectorRetriever, 기본 mode="review")
+ -> 듀얼 벡터 검색(DualPgVectorRetriever, 리뷰 단위 naver.review_embeddings)
  -> 부모 리뷰 원문·후보 매장 메뉴·가격 보강(naver.reviews, naver.menus)
  -> LLM 최종 추천(LLMRestaurantRecommender: RecommendationOutput | None)
 
@@ -12,7 +12,7 @@ FastAPI 서비스 레이어 또는 Lifespan에 바로 연결할 수 있습니다
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any, Literal
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
@@ -27,10 +27,6 @@ from app.rag.recommender import (
     fetch_place_menus,
     fetch_place_review_counts,
 )
-
-RetrievalMode = Literal["review", "sentence"]
-DEFAULT_RETRIEVAL_MODE: RetrievalMode = "review"
-
 
 def load_distinct_menu_names(engine: Engine) -> list[str]:
     """naver.menus에서 중복 없는 메뉴명 목록을 조회합니다."""
@@ -53,7 +49,6 @@ class SearchRecommendationPipeline:
         interpreter: MvpQueryInterpreter | None = None,
         retriever: DualPgVectorRetriever | None = None,
         recommender: LLMRestaurantRecommender | None = None,
-        mode: RetrievalMode = DEFAULT_RETRIEVAL_MODE,
         primary_top_k: int = 5,
         purpose_top_k: int = 3,
         max_per_restaurant: int = 2,
@@ -67,7 +62,6 @@ class SearchRecommendationPipeline:
         self._connection_factory = connection_factory or (
             engine.raw_connection if engine is not None else None
         )
-        self.mode: RetrievalMode = mode
         self.primary_top_k = primary_top_k
         self.purpose_top_k = purpose_top_k
         self.max_per_restaurant = max_per_restaurant
@@ -92,12 +86,7 @@ class SearchRecommendationPipeline:
 
         self._recommender = recommender or LLMRestaurantRecommender()
 
-    def search_and_recommend(
-        self,
-        query: str,
-        *,
-        mode: RetrievalMode | None = None,
-    ) -> RecommendationOutput | None:
+    def search_and_recommend(self, query: str) -> RecommendationOutput | None:
         """자연어 질문으로 1위 추천 매장·이유·원문 근거를 반환합니다. 근거 부족 시 None."""
         cleaned = query.strip()
         if not cleaned:
@@ -107,10 +96,8 @@ class SearchRecommendationPipeline:
         interpreted = self._interpreter.interpret_query(cleaned)
 
         # 2. SQL 1차 필터 + 듀얼 벡터 의미 검색 (YIJ-38)
-        active_mode = mode or self.mode
         retrieval = self._retriever.retrieve(
             interpreted,
-            mode=active_mode,
             primary_top_k=self.primary_top_k,
             purpose_top_k=self.purpose_top_k,
             max_total=self.primary_top_k + self.purpose_top_k,

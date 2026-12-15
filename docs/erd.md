@@ -101,7 +101,7 @@ SQL 파일은 [data/sql](../data/sql/)에 있다.
 - 워드클라우드, 감성 비율, 칭찬·불만 상위 키워드: `review_sentiments`
 - 검색 추천 이유, 질문 키워드 언급 수: 검색 결과와 `reviews`
 
-## 남아 있는 정리거리
+## 쓰지 않기로 한 것
 
-- [04_create_review_sentences.sql](../data/sql/04_create_review_sentences.sql), [05_create_sentence_embeddings.sql](../data/sql/05_create_sentence_embeddings.sql)의 문장 단위 테이블(`review_sentences`, `review_sentence_embeddings`)은 공용 DB에 없다. 리뷰 단위 임베딩(06)을 쓰기로 했다. 그런데 `app/rag/dual_retriever.py`에는 아직 이 두 테이블을 읽는 코드가 있다.
+- 문장 단위 검색(`review_sentences`, `review_sentence_embeddings`)은 리뷰 단위 임베딩(06)으로 정하면서 테이블과 코드를 모두 지웠다.
 - 초안 단계에서 제안했던 `review_keywords`, `place_keywords`, `place_monthly_stats`, `place_monthly_keywords`, `place_trust`, `place_insights`는 만들지 않았다. 키워드는 `review_sentiments.keywords`가, AI 한 줄은 `restaurants.one_liner`가 대신한다.

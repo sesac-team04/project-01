@@ -37,23 +37,21 @@ def test_build_dual_vector_sql_couples_menus_and_price() -> None:
     sql, params = build_dual_vector_sql(
         [0.1, 0.2],
         RetrievalFilters(menus=["연어초밥", "광어초밥"], price_min=10000, price_max=20000),
-        mode="sentence",
         limit=10,
         menu_match_mode="exact",
     )
-    assert "FROM naver.review_sentence_embeddings AS e" in sql
-    assert "EXISTS (SELECT 1 FROM naver.menus AS m WHERE m.place_id = s.place_id" in sql
+    assert "FROM naver.review_embeddings AS e" in sql
+    assert "EXISTS (SELECT 1 FROM naver.menus AS m WHERE m.place_id = e.place_id" in sql
     assert "m.menu_name = ANY(%s)" in sql
     assert "m.price >= %s" in sql
     assert "m.price <= %s" in sql
     assert params == [[0.1, 0.2], ["연어초밥", "광어초밥"], 10000, 20000, [0.1, 0.2], 10]
 
 
-def test_build_dual_vector_sql_review_mode_price_only() -> None:
+def test_build_dual_vector_sql_price_only() -> None:
     sql, params = build_dual_vector_sql(
         [0.5, 0.5],
         RetrievalFilters(menus=[], price_max=15000),
-        mode="review",
         limit=5,
     )
     assert "FROM naver.review_embeddings AS e" in sql
@@ -138,7 +136,7 @@ class _FakeConn:
 
 def test_dual_retriever_executes_both_queries(monkeypatch) -> None:
     monkeypatch.setattr("app.rag.dual_retriever.register_vector", lambda conn: None)
-    rows = [("place_1", "rev_1:1", "조용하고 데이트하기 좋아요", "rev_1", "스시집", 1, 0.87)]
+    rows = [("place_1", "rev_1", "조용하고 데이트하기 좋아요", "rev_1", "스시집", 0.87)]
     conns = [_FakeConn(rows), _FakeConn(rows)]
     idx = {"i": 0}
 
@@ -155,13 +153,12 @@ def test_dual_retriever_executes_both_queries(monkeypatch) -> None:
             "purpose": {"데이트": ["조용", "분위기"]},
             "semantic_query": "신촌역 근처 2만 원 이하 조용한 초밥집, 데이트용",
         },
-        mode="sentence",
     )
     assert idx["i"] == 2
     assert len(res.merged_hits) == 1
     hit = res.merged_hits[0]
     assert hit.restaurant_id == "place_1"
-    assert hit.id == "rev_1:1"
+    assert hit.id == "rev_1"
     assert hit.text == "조용하고 데이트하기 좋아요"
     assert hit.review_id == "rev_1"
     assert hit.matched_by == ["primary", "purpose"]
