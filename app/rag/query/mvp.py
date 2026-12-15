@@ -8,6 +8,7 @@ from typing import TypedDict
 from .constraints import extract_mvp_price_bounds
 from .dictionaries import load_query_dictionaries
 from .matching import PARTICLES, normalize
+from .menu_classification import build_search_groups
 from .menus import analyze_menu_query
 from .purposes import expand_mvp_visit_purpose
 
@@ -33,7 +34,7 @@ _MENU_ENDINGS = ("", *PARTICLES, "집", "전문점", *("집" + p for p in PARTIC
 _AVOID = re.compile(
     rf"^(?:{_PARTICLE})?\s*(?:"
     r"없는(?!\s*(?:건|게|것은)\s*아니)|없어도\s*(?:좋아|괜찮아|돼)|"
-    r"안\s*(?:파는|먹을래|먹고\s*싶어|마실래|마시고\s*싶어)|"
+    r"안\s*(?:파는|먹을래|먹고\s*싶어|마실래|마시고\s*싶어|먹고|먹는)|"
     r"(?:팔|판매하|취급하|먹|마시)지\s*않(?:는|을|아|고)|"
     r"(?:먹|마시)기\s*싫(?:어|고|은)|(?:먹|마시)고\s*싶지\s*않(?:아|고|은)|"
     r"부담(?:스러(?:워(?:서)?|운)|스럽(?:고|다|네요|습니다|지만)|돼(?:서)?|되고)"
@@ -57,6 +58,7 @@ class MvpQueryInterpreter:
             self._compact[name.replace(" ", "")][name] = None
         for group, members in self._dictionaries["menu_groups"].items():
             self._compact[group.replace(" ", "")].update(dict.fromkeys(members))
+        self._search_groups = build_search_groups(self._menu_names, self._dictionaries["menu_groups"])
         self._alcohol_free = [
             name for name in self._registered_names
             if _ALCOHOL_FREE.search(name.replace(" ", ""))
@@ -78,6 +80,11 @@ class MvpQueryInterpreter:
                     term = phrase.removesuffix(suffix).rstrip()
                     key = term.replace(" ", "")
                     if not key or term in groups:
+                        continue
+                    # '고기 요리는 싫고'도 요리까지 한 표현으로 읽어 기존 제외 규칙을 적용한다.
+                    broad = re.sub(r"(?:요리|종류|류)$", "", key)
+                    if key in self._search_groups or broad in self._search_groups:
+                        groups[term] = self._search_groups[key if key in self._search_groups else broad]
                         continue
                     if key in self._compact and " " in term and len(key) >= 3:
                         groups[term] = list(self._compact[key])
