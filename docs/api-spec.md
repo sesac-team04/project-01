@@ -139,8 +139,8 @@
 | 매장 기본 정보 | `place.address` | `string` 또는 `null`. 매장 도로명 주소 **(미구현)** |
 | AI 한 줄 | `one_liner.text` | `string`. 미리 작성한 매장 소개 한 문장. 저장된 요약이 없으면 `one_liner`는 `null` |
 | AI 한 줄 | `one_liner.evidence_review_keys` | `string[]`. 한 줄 요약을 뒷받침하는 리뷰 ID 목록 |
-| 리뷰 요약 숫자 | `review_count` | 0 이상의 `integer` 또는 `null`. 수집한 리뷰 수 (`naver.photo_review_rates.total_review_count`) |
-| 리뷰 요약 숫자 | `photo_ratio` | `0`~`1` 범위의 `number` 또는 `null`. 사진이 있는 리뷰 비율 (`naver.photo_review_rates.photo_review_rate` ÷ 100). 신뢰도 카드의 사진 리뷰 값으로도 쓴다 |
+| 리뷰 요약 숫자 | `review_count` | 0 이상의 `integer` 또는 `null`. 수집한 리뷰 수 (`naver.restaurants.collected_review_count`, 최대 500) |
+| 리뷰 요약 숫자 | `photo_ratio` | `0`~`1` 범위의 `number` 또는 `null`. 사진이 있는 리뷰 비율 (`naver.restaurants.photo_review_rate` ÷ 100). 화면에서는 신뢰도 카드의 사진 리뷰 값으로 쓴다 |
 | 리뷰 요약 숫자 | `review_count_label` | **(미구현)** 선택 `string`. 수집 상한을 표기할 때 `500개 이상`처럼 표시한다. 필드가 없으면 화면에서 `review_count`를 표시한다 |
 | 최근 달라진 점 | `recent_change.status` | `string`. 변화 감지(`detected`), 뚜렷한 변화 없음(`none`), 판단할 자료 부족(`insufficient_data`) |
 | 최근 달라진 점 | `recent_change.headline`, `recent_change.detail` | 각각 `string` 또는 `null`. 변화 카드의 제목과 설명 |

@@ -400,14 +400,14 @@ class LLMRestaurantRecommender:
         )
 
         client = self._get_client()
+        sampling = {"temperature": 0.0} if self.model_name.startswith("gpt-4o") else {}
         completion = client.beta.chat.completions.parse(
             model=self.model_name,
-            temperature=0.0,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_prompt},
             ],
-            response_format=LLMRecommendationDecision,
+            response_format=LLMRecommendationDecision, **sampling
         )
         parsed = completion.choices[0].message.parsed
         if parsed is None:

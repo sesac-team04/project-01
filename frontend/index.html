@@ -15,7 +15,6 @@
     <input id="queryInput" name="q" placeholder="예) 혼밥하기 좋은 2만원 이하 초밥집" autocomplete="off">
     <button id="searchButton" type="submit">찾기</button>
   </form>
-  <div class="legend"><i class="tag db">DB</i>미리 저장 <i class="tag live">검색</i>질문마다 생성</div>
 </header>
 
 <p class="status" id="status">찾고 싶은 식당을 질문으로 입력해 주세요.</p>
@@ -28,32 +27,32 @@
       <h1 id="name"></h1>
     </div>
     <div class="hero-ai" id="oneLinerBox">
-      <span class="ai">AI 한 줄</span><i class="tag db">DB</i>
+      <span class="ai">AI 한 줄</span>
       <p id="oneLiner"></p>
     </div>
     <div class="hero-stats">
       <a class="stat map-link" id="mapLink" target="_blank" rel="noopener"><span>네이버 지도</span><strong>바로가기 ↗</strong></a>
-      <div class="stat"><span>리뷰 <i class="tag db">DB</i></span><strong id="reviewCount"></strong></div>
-      <div class="stat" id="focusStat"><span><em id="focusLabel"></em> <i class="tag live">검색</i></span><strong id="focusCount"></strong></div>
+      <div class="stat"><span>리뷰</span><strong id="reviewCount"></strong></div>
+      <div class="stat" id="focusStat"><span><em id="focusLabel"></em></span><strong id="focusCount"></strong></div>
     </div>
   </section>
 
   <!-- 3열 × 2행 -->
   <section class="board">
     <article class="card">
-      <header class="ch"><h2>내 질문에 맞을까?</h2><i class="tag live">검색</i></header>
+      <header class="ch"><h2>내 질문에 맞을까?</h2></header>
       <p class="reason" id="reason"></p>
       <ul class="evidence" id="evidence"></ul>
     </article>
 
     <article class="card">
-      <header class="ch"><h2>리뷰에서 많이 말한 것</h2><i class="tag db">DB</i></header>
+      <header class="ch"><h2>리뷰에서 많이 말한 것</h2></header>
       <div class="cloud" id="cloud"></div>
       <p class="note cloud-pick" id="cloudPick"></p>
     </article>
 
     <article class="card">
-      <header class="ch"><h2>감성 분석</h2><span class="note" id="sentNote"></span><i class="tag db">DB</i></header>
+      <header class="ch"><h2>감성 분석</h2><span class="note" id="sentNote"></span></header>
       <div id="sentBody">
         <div class="sent-bar" id="sentBar"></div>
         <div class="sent-legend" id="sentLegend"></div>
@@ -65,7 +64,7 @@
     </article>
 
     <article class="card">
-      <header class="ch"><h2>리뷰 믿어도 될까?</h2><span class="pill" id="trustStatus"></span><i class="tag db">DB</i></header>
+      <header class="ch"><h2>리뷰 믿어도 될까?</h2><span class="pill" id="trustStatus"></span></header>
       <div class="signals" id="signals"></div>
       <svg id="monthChart" viewBox="0 0 320 70" role="img" aria-label="월별 리뷰 수"></svg>
       <p class="note" id="monthNote"></p>
@@ -75,7 +74,7 @@
     </article>
 
     <article class="card reviews-card">
-      <header class="ch"><h2 id="reviewsTitle">리뷰</h2><i class="tag db">DB</i></header>
+      <header class="ch"><h2 id="reviewsTitle">리뷰</h2></header>
       <ul class="review-list" id="reviewList"></ul>
     </article>
   </section>

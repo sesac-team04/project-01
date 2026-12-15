@@ -35,12 +35,7 @@ h1, h2, h3, p { margin: 0; }
 .q-label { font-size: 12px; color: #a9c4b4; }
 .query select { background: transparent; border: 0; color: #fff; font-weight: 600; font-size: 14px; min-width: 330px; cursor: pointer; outline: none; }
 .query select option { color: var(--ink); }
-.legend { margin-left: auto; font-size: 12px; color: #a9c4b4; display: flex; align-items: center; gap: 4px; }
-.legend .tag { margin-left: 10px; }
 
-.tag { font-style: normal; font-size: 10px; font-weight: 700; border-radius: 4px; padding: 1px 5px; letter-spacing: 0; line-height: 1.4; }
-.tag.db { background: #e4ecf6; color: #2f5886; }
-.tag.live { background: #f1e5f8; color: #7a3d99; }
 
 .page { padding: 18px 32px 24px; display: grid; gap: 16px; }
 
