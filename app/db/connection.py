@@ -7,8 +7,7 @@ TODO(YIJ-44): get_engine 리팩토링
 - data/sql/db.py의 get_engine()(+ read_sql, load_* 헬퍼)을 이 파일로 옮긴다.
 - 사용처 import를 `from app.db.connection import get_engine`으로 바꾼다.
   - app/main.py, app/api/places.py
-  - scripts/build_openai_sample_embeddings.py, scripts/compare_dual_retrievers.py,
-    scripts/run_e2e_recommendation.py
+  - scripts/build_openai_sample_embeddings.py, scripts/run_e2e_recommendation.py
 - data/sql/*.sql 스키마 파일 위치(data/ 유지 vs migrations/)도 같이 정한다.
 
 담당: API·UI

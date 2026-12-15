@@ -26,12 +26,9 @@ class _FakeInterpreter:
 class _FakeRetriever:
     def __init__(self, hits: list[RetrievedEvidence]) -> None:
         self._hits = hits
-        self.last_mode = None
 
-    def retrieve(self, interpreted, *, mode="review", **kwargs) -> DualRetrievalResult:
-        self.last_mode = mode
+    def retrieve(self, interpreted, **kwargs) -> DualRetrievalResult:
         return DualRetrievalResult(
-            mode=mode,
             primary_query=interpreted["raw_query"],
             purpose_query="데이트 조용",
             primary_hits=self._hits,
@@ -79,7 +76,6 @@ def test_search_pipeline_returns_recommendation_with_default_review_mode() -> No
     )
 
     out = pipeline.search_and_recommend("2만 원 이하 조용한 초밥집, 데이트용")
-    assert retriever.last_mode == "review"
     assert out is not None
     assert out.place_id == "31378303"
     assert out.evidence[0].review_key == "rev_01"

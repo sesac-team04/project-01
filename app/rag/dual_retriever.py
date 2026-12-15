@@ -1,8 +1,7 @@
 """듀얼 쿼리(원문/의미 질의 + 방문 목적 확장어) + SQL 하드 필터 pgvector Retriever.
 
 - 입력은 app.rag.query.mvp.MvpQueryResult 규격과 100% 호환됩니다.
-- 리뷰 전체 단위(naver.review_embeddings)와 문장 단위(naver.review_sentence_embeddings)를
-  동일한 인터페이스로 검색·비교할 수 있습니다.
+- 리뷰 전체 단위 임베딩(naver.review_embeddings)을 검색합니다.
 - menus와 price_min/price_max가 함께 주어지면 동일 naver.menus 행에서 결합 필터링합니다.
 """
 
@@ -59,14 +58,13 @@ class DualRetrievalInput(BaseModel):
 
 
 class RetrievedEvidence(BaseModel):
-    """Retriever가 반환하는 단일 근거 리뷰/문장 항목."""
+    """Retriever가 반환하는 단일 근거 리뷰 항목."""
 
     restaurant_id: str
     id: str
     text: str
     review_id: str
     restaurant_name: str = ""
-    sentence_idx: int | None = None
     similarity: float
     matched_by: list[str] = Field(default_factory=list)
 
@@ -74,7 +72,6 @@ class RetrievedEvidence(BaseModel):
 class DualRetrievalResult(BaseModel):
     """듀얼 쿼리 Retriever 실행 결과."""
 
-    mode: Literal["review", "sentence"]
     primary_query: str
     purpose_query: str | None = None
     primary_hits: list[RetrievedEvidence] = Field(default_factory=list)
@@ -129,56 +126,28 @@ def build_dual_vector_sql(
     query_vector: list[float],
     filters: RetrievalFilters,
     *,
-    mode: Literal["review", "sentence"],
     limit: int,
     menu_match_mode: Literal["exact", "ilike"] = "exact",
 ) -> tuple[str, list[Any]]:
-    """리뷰 단위 또는 문장 단위 pgvector 코사인 검색 SQL을 생성합니다."""
-    if mode == "review":
-        where_sql, filter_params = _build_menu_price_where(
-            filters, place_alias="e", menu_match_mode=menu_match_mode
-        )
-        sql = f"""
-            SELECT
-                e.place_id AS restaurant_id,
-                e.review_key AS item_id,
-                e.cleaned_text AS text,
-                e.review_key AS review_id,
-                COALESCE(r.place_name, '') AS restaurant_name,
-                NULL::integer AS sentence_idx,
-                (1.0 - (e.embedding <=> %s::vector)) AS similarity
-            FROM naver.review_embeddings AS e
-            JOIN naver.restaurants AS r
-              ON r.place_id = e.place_id
-            {where_sql}
-            ORDER BY e.embedding <=> %s::vector
-            LIMIT %s
-        """.strip()
-    elif mode == "sentence":
-        where_sql, filter_params = _build_menu_price_where(
-            filters, place_alias="s", menu_match_mode=menu_match_mode
-        )
-        sql = f"""
-            SELECT
-                s.place_id AS restaurant_id,
-                (s.review_key || ':' || s.sentence_idx::text) AS item_id,
-                s.sentence_text AS text,
-                s.review_key AS review_id,
-                COALESCE(r.place_name, '') AS restaurant_name,
-                s.sentence_idx AS sentence_idx,
-                (1.0 - (e.embedding <=> %s::vector)) AS similarity
-            FROM naver.review_sentence_embeddings AS e
-            JOIN naver.review_sentences AS s
-              ON s.review_key = e.review_key
-             AND s.sentence_idx = e.sentence_idx
-            JOIN naver.restaurants AS r
-              ON r.place_id = s.place_id
-            {where_sql}
-            ORDER BY e.embedding <=> %s::vector
-            LIMIT %s
-        """.strip()
-    else:
-        raise ValueError(f"지원하지 않는 검색 모드입니다: {mode}")
+    """리뷰 단위 pgvector 코사인 검색 SQL을 생성합니다."""
+    where_sql, filter_params = _build_menu_price_where(
+        filters, place_alias="e", menu_match_mode=menu_match_mode
+    )
+    sql = f"""
+        SELECT
+            e.place_id AS restaurant_id,
+            e.review_key AS item_id,
+            e.cleaned_text AS text,
+            e.review_key AS review_id,
+            COALESCE(r.place_name, '') AS restaurant_name,
+            (1.0 - (e.embedding <=> %s::vector)) AS similarity
+        FROM naver.review_embeddings AS e
+        JOIN naver.restaurants AS r
+          ON r.place_id = e.place_id
+        {where_sql}
+        ORDER BY e.embedding <=> %s::vector
+        LIMIT %s
+    """.strip()
 
     params: list[Any] = [query_vector, *filter_params, query_vector, limit]
     return sql, params
@@ -283,7 +252,6 @@ class DualPgVectorRetriever:
         query_vector: list[float],
         filters: RetrievalFilters,
         *,
-        mode: Literal["review", "sentence"],
         limit: int,
         menu_match_mode: Literal["exact", "ilike"],
         source_tag: str,
@@ -291,7 +259,6 @@ class DualPgVectorRetriever:
         sql, params = build_dual_vector_sql(
             query_vector,
             filters,
-            mode=mode,
             limit=limit,
             menu_match_mode=menu_match_mode,
         )
@@ -309,8 +276,7 @@ class DualPgVectorRetriever:
                 text=str(row[2]),
                 review_id=str(row[3]),
                 restaurant_name=str(row[4] or ""),
-                sentence_idx=row[5],
-                similarity=round(float(row[6]), 4),
+                similarity=round(float(row[5]), 4),
                 matched_by=[source_tag],
             )
             for row in rows
@@ -320,7 +286,6 @@ class DualPgVectorRetriever:
         self,
         payload: DualRetrievalInput | dict[str, Any],
         *,
-        mode: Literal["review", "sentence"] = "sentence",
         primary_top_k: int = 5,
         purpose_top_k: int = 3,
         max_total: int = 8,
@@ -347,7 +312,6 @@ class DualPgVectorRetriever:
         primary_pool = self._query_db(
             vectors[0].tolist(),
             req.filters,
-            mode=mode,
             limit=max(primary_top_k * pool_multiplier, primary_top_k),
             menu_match_mode=menu_match_mode,
             source_tag="primary",
@@ -356,7 +320,6 @@ class DualPgVectorRetriever:
             self._query_db(
                 vectors[1].tolist(),
                 req.filters,
-                mode=mode,
                 limit=max(purpose_top_k * pool_multiplier, purpose_top_k),
                 menu_match_mode=menu_match_mode,
                 source_tag="purpose",
@@ -374,7 +337,6 @@ class DualPgVectorRetriever:
             max_per_restaurant=max_per_restaurant,
         )
         return DualRetrievalResult(
-            mode=mode,
             primary_query=primary_query,
             purpose_query=purpose_query,
             primary_hits=primary_hits,

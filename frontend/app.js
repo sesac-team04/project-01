@@ -2,6 +2,7 @@
    주소창에 ?place=<place_id>&q=<질문>을 주면 검색(LLM 호출)을 건너뛰고 그 매장을 바로 연다. */
 
 const NS = "http://www.w3.org/2000/svg";
+const REVIEW_COLLECTION_LIMIT = 500;
 const $ = (id) => document.getElementById(id);
 const pct = (x, d = 0) => `${(x * 100).toFixed(d)}%`;
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -56,6 +57,12 @@ function svgEl(tag, attrs, text) {
 }
 
 /* ---------------- 매장 띠 */
+function formatReviewCount(count) {
+  if (count == null) return "-";
+  if (count >= REVIEW_COLLECTION_LIMIT) return `${REVIEW_COLLECTION_LIMIT}개 이상`;
+  return `${count.toLocaleString()}개`;
+}
+
 function renderStore(d, insights) {
   const category = (d.place.category || "").split(">").pop().trim();
   $("category").textContent = category;
@@ -64,9 +71,9 @@ function renderStore(d, insights) {
   if (d.one_liner) {
     $("oneLiner").innerHTML = esc(d.one_liner.text) + " " + d.one_liner.evidence_review_keys.map((k) => cite(k)).join("");
   }
-  $("reviewCount").textContent = d.review_count == null ? "-" : `${d.review_count.toLocaleString()}개`;
+  $("reviewCount").textContent = formatReviewCount(d.review_count);
   $("mapLink").href = `https://map.naver.com/p/entry/place/${encodeURIComponent(d.place.place_id)}`;
-  const mention = insights && insights.mention;
+  const mention = insights?.mention?.review_count > 0 ? insights.mention : null;
   $("focusStat").hidden = !mention;
   if (mention) {
     $("focusLabel").textContent = `"${mention.keyword}" 언급`;
@@ -141,7 +148,7 @@ function renderTrust(photoRatio, spikes, reviewCount) {
   const svg = $("monthChart");
   svg.innerHTML = "";
   const hasMonthlyData = Boolean(spikes?.monthly_data?.length);
-  $("reviewLimitNote").hidden = !(reviewCount >= 500 && hasMonthlyData);
+  $("reviewLimitNote").hidden = !(reviewCount >= REVIEW_COLLECTION_LIMIT && hasMonthlyData);
   if (!hasMonthlyData) {
     status.className = "pill pill-gray";
     status.textContent = "날짜 자료 없음";
