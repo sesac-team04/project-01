@@ -19,6 +19,7 @@ from app.rag.dual_retriever import RetrievedEvidence
 
 DEFAULT_LLM_MODEL = "gpt-4o-mini"
 
+#시스템 프롬프트
 SYSTEM_PROMPT = """당신은 신촌·홍대 지역 음식점 추천 전문가입니다.
 사용자의 원본 질문(raw_query)과 검색된 후보 음식점의 메뉴·가격 및 리뷰 컨텍스트(최대 8건)를 비교해,
 사용자 조건에 가장 적합한 단 1개의 음식점을 선정하고 "내 질문에 맞을까?" 카드용 근거를 작성하세요.
@@ -184,7 +185,6 @@ def build_parent_document_evidences(
             )
         )
     return results
-
 
 def format_context_for_llm(
     evidences: Sequence[ParentDocumentEvidence],
