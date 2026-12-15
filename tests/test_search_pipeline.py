@@ -44,7 +44,9 @@ class _FakeRecommender:
     def __init__(self, output: RecommendationOutput | None) -> None:
         self._output = output
 
-    def recommend(self, raw_query, evidences, *, menus_by_place=None):
+    def recommend(
+        self, raw_query, evidences, *, menus_by_place=None, review_counts_by_place=None
+    ):
         return self._output
 
 

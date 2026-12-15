@@ -27,6 +27,7 @@ from app.rag.recommender import (
     build_parent_document_evidences,
     fetch_parent_review_texts,
     fetch_place_menus,
+    fetch_place_review_counts,
 )
 from data.sql.db import get_engine
 
@@ -69,12 +70,16 @@ def main() -> None:
         max_per_restaurant=args.max_per_restaurant,
     )
 
-    # 3. Parent Document: naver.reviews 원문 + naver.menus 메뉴·가격 보강
+    # 3. Parent Document: naver.reviews 원문 + naver.menus 메뉴·가격 + 리뷰 수 보강
     parent_texts = fetch_parent_review_texts(
         engine.raw_connection,
         [hit.review_id for hit in retrieval.merged_hits],
     )
     menus_by_place = fetch_place_menus(
+        engine.raw_connection,
+        [hit.restaurant_id for hit in retrieval.merged_hits],
+    )
+    review_counts_by_place = fetch_place_review_counts(
         engine.raw_connection,
         [hit.restaurant_id for hit in retrieval.merged_hits],
     )
@@ -86,6 +91,7 @@ def main() -> None:
         interpreted["raw_query"],
         evidences,
         menus_by_place=menus_by_place,
+        review_counts_by_place=review_counts_by_place,
     )
 
     print(

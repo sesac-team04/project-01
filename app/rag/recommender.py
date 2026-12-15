@@ -21,17 +21,18 @@ DEFAULT_LLM_MODEL = "gpt-4o-mini"
 
 #시스템 프롬프트
 SYSTEM_PROMPT = """당신은 신촌·홍대 지역 음식점 추천 전문가입니다.
-사용자의 원본 질문(raw_query)과 검색된 후보 음식점의 메뉴·가격 및 리뷰 컨텍스트(최대 8건)를 비교해,
+사용자의 원본 질문(raw_query)과 검색된 후보 음식점의 리뷰 수·메뉴·가격 및 리뷰 컨텍스트(최대 8건)를 비교해,
 사용자 조건에 가장 적합한 단 1개의 음식점을 선정하고 "내 질문에 맞을까?" 카드용 근거를 작성하세요.
 
 반드시 지켜야 할 규칙:
 1. 제공된 후보 목록에 있는 place_id와 review_key만 사용하세요. 절대 ID를 지어내지 마세요.
 2. reason은 조건별 판정(✓/✕ 목록) 대신, 이 매장이 질문에 맞는 점을 자연스러운 한국어 2-3문장으로 작성하세요.
-3. 질문에 나온 조건 중 리뷰·메뉴에 실제 근거가 있는 것만 다루세요. 근거 없는 조건은 절대 추측하거나 지어내지 마세요.
-4. 질문에 가격 조건이 없으면 가격 얘기를 하지 마세요. 가격을 언급할 때는 반드시 제공된 [후보 매장 메뉴·가격] 정보만 사용하세요 (리뷰만 보고 가격을 추정하지 마세요).
-5. evidence에는 최종 선택한 place_id에 속한 리뷰 중 근거가 된 review_key와 quote를 1건 이상 담으세요.
-6. quote는 반드시 해당 review_key의 [리뷰 원문]에서 글자 그대로(띄어쓰기 포함) 발췌한 실제 구절이어야 합니다. 요약하거나 문장을 바꾸지 마세요.
-7. 제공된 리뷰와 메뉴가 사용자 질문의 핵심 조건을 뒷받침하지 못하면 억지로 추천하지 말고 can_recommend=false로 추천을 보류하세요.
+3. 질문에 나온 조건 중 리뷰·메뉴·리뷰 수에 실제 근거가 있는 것만 다루세요. 근거 없는 조건은 절대 추측하거나 지어내지 마세요.
+4. 질문에 가격 조건이 없으면 가격 얘기를 하지 마세요. 가격을 언급할 때는 반드시 제공된 [후보 매장 정보]의 메뉴·가격만 사용하세요 (리뷰만 보고 가격을 추정하지 마세요).
+5. 질문에 리뷰 수 조건(예: 리뷰 많은, 리뷰 100개 이상, 후기 많은)이 있을 때는 [후보 매장 정보]의 리뷰 수를 우선 비교해 적합한 매장을 고르고 근거에 반영하세요. 질문에 리뷰 수 조건이 없으면 리뷰 수를 억지로 언급하지 마세요.
+6. evidence에는 최종 선택한 place_id에 속한 리뷰 중 근거가 된 review_key와 quote를 1건 이상 담으세요.
+7. quote는 반드시 해당 review_key의 [리뷰 원문]에서 글자 그대로(띄어쓰기 포함) 발췌한 실제 구절이어야 합니다. 요약하거나 문장을 바꾸지 마세요.
+8. 제공된 리뷰와 매장 정보가 사용자 질문의 핵심 조건을 뒷받침하지 못하면 억지로 추천하지 말고 can_recommend=false로 추천을 보류하세요.
 """
 
 
@@ -99,12 +100,40 @@ def fetch_parent_review_texts(
         WHERE review_key = ANY(%s)
     """.strip()
 
-    with connection_factory() as conn:
-        with conn.cursor() as cur:
-            cur.execute(sql, (unique_ids,))
-            rows = cur.fetchall()
+    with connection_factory() as conn, conn.cursor() as cur:
+        cur.execute(sql, (unique_ids,))
+        rows = cur.fetchall()
 
     return {str(row[0]): str(row[1]) for row in rows}
+
+
+def fetch_place_review_counts(
+    connection_factory: Callable[[], Any],
+    place_ids: Sequence[str],
+) -> dict[str, int]:
+    """후보 매장(place_id)별 수집 리뷰 수(naver.restaurants.collected_review_count)를 배치 조회합니다."""
+    unique_ids = list(dict.fromkeys(pid for pid in place_ids if pid))
+    if not unique_ids:
+        return {}
+
+    sql = """
+        SELECT place_id, COALESCE(collected_review_count, 0)
+        FROM naver.restaurants
+        WHERE place_id = ANY(%s)
+    """.strip()
+
+    with connection_factory() as conn, conn.cursor() as cur:
+        cur.execute(sql, (unique_ids,))
+        rows = cur.fetchall()
+
+    return {str(row[0]): int(row[1]) for row in rows}
+
+
+def format_review_count_label(count: int) -> str:
+    """수집 상한(500건)을 고려해 리뷰 수 표시 문구를 반환합니다 (docs/api-spec.md 기준)."""
+    if count >= 500:
+        return "500개 이상"
+    return f"{count:,}개"
 
 
 def fetch_place_menus(
@@ -127,10 +156,9 @@ def fetch_place_menus(
         ORDER BY place_id, (price IS NULL), price ASC NULLS LAST, menu_id ASC
     """.strip()
 
-    with connection_factory() as conn:
-        with conn.cursor() as cur:
-            cur.execute(sql, (unique_ids,))
-            rows = cur.fetchall()
+    with connection_factory() as conn, conn.cursor() as cur:
+        cur.execute(sql, (unique_ids,))
+        rows = cur.fetchall()
 
     grouped: dict[str, list[PlaceMenuItem]] = {}
     seen_names: dict[str, set[str]] = {}
@@ -189,11 +217,12 @@ def build_parent_document_evidences(
 def format_context_for_llm(
     evidences: Sequence[ParentDocumentEvidence],
     menus_by_place: Mapping[str, Sequence[PlaceMenuItem]] | None = None,
+    review_counts_by_place: Mapping[str, int] | None = None,
 ) -> str:
-    """후보 매장의 메뉴·가격과 근거 리뷰(매칭 문장 + 원문)를 LLM 프롬프트 문자열로 직렬화합니다."""
+    """후보 매장의 리뷰 수·메뉴·가격과 근거 리뷰(매칭 문장 + 원문)를 LLM 프롬프트 문자열로 직렬화합니다."""
     lines: list[str] = []
 
-    if menus_by_place:
+    if menus_by_place or review_counts_by_place:
         seen_places: list[tuple[str, str]] = []
         seen_ids: set[str] = set()
         for ev in evidences:
@@ -201,21 +230,30 @@ def format_context_for_llm(
                 seen_ids.add(ev.restaurant_id)
                 seen_places.append((ev.restaurant_id, ev.restaurant_name))
 
-        lines.append("[후보 매장 메뉴·가격]")
+        lines.append("[후보 매장 정보]")
         for pid, pname in seen_places:
-            items = menus_by_place.get(pid) or []
-            if not items:
-                lines.append(f"- place_id={pid} ({pname}): 등록된 메뉴·가격 정보 없음")
-                continue
-            formatted_items = []
-            for item in items:
-                if item.price is not None:
-                    formatted_items.append(f"{item.menu_name} {item.price:,}원")
-                elif item.price_raw:
-                    formatted_items.append(f"{item.menu_name} ({item.price_raw})")
+            parts: list[str] = []
+            if review_counts_by_place is not None and pid in review_counts_by_place:
+                parts.append(
+                    f"리뷰 수: {format_review_count_label(review_counts_by_place[pid])}"
+                )
+            if menus_by_place is not None:
+                items = menus_by_place.get(pid) or []
+                if not items:
+                    parts.append("메뉴·가격: 등록된 정보 없음")
                 else:
-                    formatted_items.append(item.menu_name)
-            lines.append(f"- place_id={pid} ({pname}): " + ", ".join(formatted_items))
+                    formatted_items = []
+                    for item in items:
+                        if item.price is not None:
+                            formatted_items.append(f"{item.menu_name} {item.price:,}원")
+                        elif item.price_raw:
+                            formatted_items.append(
+                                f"{item.menu_name} ({item.price_raw})"
+                            )
+                        else:
+                            formatted_items.append(item.menu_name)
+                    parts.append("메뉴·가격: " + ", ".join(formatted_items))
+            lines.append(f"- place_id={pid} ({pname}) | " + " | ".join(parts))
         lines.append("")
 
     lines.append("[검색된 후보 리뷰]")
@@ -344,8 +382,9 @@ class LLMRestaurantRecommender:
         evidences: Sequence[ParentDocumentEvidence],
         *,
         menus_by_place: Mapping[str, Sequence[PlaceMenuItem]] | None = None,
+        review_counts_by_place: Mapping[str, int] | None = None,
     ) -> RecommendationOutput | None:
-        """사용자 원문 질문과 Parent Document·메뉴 컨텍스트로 최종 1개 음식점을 추천합니다.
+        """사용자 원문 질문과 Parent Document·메뉴·리뷰 수 컨텍스트로 최종 1개 음식점을 추천합니다.
 
         후보가 비어 있거나 근거가 부족하면 None(null)을 반환합니다.
         """
@@ -354,7 +393,7 @@ class LLMRestaurantRecommender:
 
         user_prompt = (
             f"사용자 질문(raw_query): {raw_query.strip()}\n\n"
-            f"{format_context_for_llm(evidences, menus_by_place=menus_by_place)}\n\n"
+            f"{format_context_for_llm(evidences, menus_by_place=menus_by_place, review_counts_by_place=review_counts_by_place)}\n\n"
             "위 후보 중에서 사용자 질문에 가장 적합한 음식점 1곳을 선택해 "
             "place_id, reason, evidence(review_key, quote)를 반환하세요. "
             "근거가 부족하면 can_recommend=false로 추천을 보류하세요."

@@ -25,6 +25,7 @@ from app.rag.recommender import (
     build_parent_document_evidences,
     fetch_parent_review_texts,
     fetch_place_menus,
+    fetch_place_review_counts,
 )
 
 RetrievalMode = Literal["review", "sentence"]
@@ -118,16 +119,20 @@ class SearchRecommendationPipeline:
         if not retrieval.merged_hits:
             return None
 
-        # 3. 부모 리뷰 원문 + 후보 매장 메뉴·가격 보강
+        # 3. 부모 리뷰 원문 + 후보 매장 메뉴·가격 + 리뷰 수 보강
         review_ids = [hit.review_id for hit in retrieval.merged_hits]
         place_ids = [hit.restaurant_id for hit in retrieval.merged_hits]
 
         if self._connection_factory is not None:
             parent_texts = fetch_parent_review_texts(self._connection_factory, review_ids)
             menus_by_place = fetch_place_menus(self._connection_factory, place_ids)
+            review_counts_by_place = fetch_place_review_counts(
+                self._connection_factory, place_ids
+            )
         else:
             parent_texts = {hit.review_id: hit.text for hit in retrieval.merged_hits}
             menus_by_place = {}
+            review_counts_by_place = {}
 
         evidences = build_parent_document_evidences(retrieval.merged_hits, parent_texts)
 
@@ -136,4 +141,5 @@ class SearchRecommendationPipeline:
             interpreted["raw_query"],
             evidences,
             menus_by_place=menus_by_place,
+            review_counts_by_place=review_counts_by_place,
         )
