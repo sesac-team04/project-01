@@ -25,6 +25,8 @@ erDiagram
         text category_name
         int menu_count
         int collected_review_count
+        int photo_review_count
+        numeric photo_review_rate
     }
     menus {
         bigserial menu_id PK
@@ -107,6 +109,8 @@ erDiagram
 ```
 
 `restaurants`, `menus`, `reviews`는 화면에 쓰는 주요 컬럼만 그렸다. 전체 컬럼은 [01_create_naver_schema.sql](../data/sql/01_create_naver_schema.sql)에 있다.
+
+`restaurants.photo_review_count`, `photo_review_rate`(0~100, %)는 `reviews.has_photo`로 계산한 매장별 사진 리뷰 수·비율이다. [08_add_restaurant_photo_columns.sql](../data/sql/08_add_restaurant_photo_columns.sql)로 추가하고 채우며, 리뷰가 없는 매장은 `NULL`이다. 이전에 쓰던 `naver.photo_review_rates` 테이블을 대신한다.
 
 ## 테이블 목록
 
