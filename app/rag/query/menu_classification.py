@@ -18,6 +18,55 @@ def load_rules() -> dict:
     return json.loads(MENU_GROUPS_PATH.read_text(encoding="utf-8"))
 
 
+def build_search_groups(catalog: Iterable[str], groups: dict[str, list[str]]) -> dict[str, list[str]]:
+    """이미 분류된 등록 메뉴를 MVP의 넓은 검색 표현별로 한 번만 묶는다."""
+    rules = json.loads((_DICTIONARY_DIR / "menu_search_groups.json").read_text(encoding="utf-8"))
+    base = load_rules()
+    compact = {name: re.sub(r"\s+", "", normalize_name(name)) for name in catalog}
+    classified = set().union(*(groups[key] for key in base))
+    option = re.compile(r"^(?:추가메뉴|\(추가\))|(?:사리|추가메뉴|맛변경|추가)$")
+    resolved = {}
+
+    def resolve(label, path=()):
+        if label in resolved:
+            return resolved[label]
+        if label in path:
+            raise ValueError(f"순환 메뉴군 관계: {path} -> {label}")
+        rule = rules[label]
+        sources = set(rule.get("groups", []))
+        sources.update(key for key, spec in base.items()
+                       if spec["category"] in rule.get("categories", [])
+                       and key not in rule.get("skip", []))
+        names = {name for name, key in compact.items() if key == label}
+        # 혼합 세트도 명시된 재료별로 중복 분류해야 제외 요청 시 함께 빠진다.
+        if ingredients := rule.get("ingredients"):
+            names.update(name for name in classified
+                         if any(term in compact[name] for term in ingredients))
+        for source in sources:
+            names.update(resolve(source, (*path, label)) if source in rules else groups[source])
+        # 스테이크처럼 재료가 다양한 음식은 메뉴명에 근거가 있을 때만 연결한다.
+        for item in rule.get("qualified", []):
+            for group in item["groups"]:
+                names.update(name for name in groups[group]
+                             if any(term in compact[name] for term in item["terms"]))
+        if rule.get("cuts"):
+            cuts = "|".join(map(re.escape, rule["cuts"]))
+            cut = re.compile(rf"(?:국내산|호주산)?(?:{cuts})(?:\d+g|\(\d+g\))?")
+            names.update(name for name, key in compact.items() if cut.fullmatch(key))
+        resolved[label] = [
+            name for name, key in compact.items()
+            if name in names and not option.search(key)
+            and not any(term in key for term in rule.get("exclude", []))
+        ]
+        return resolved[label]
+
+    lookup = {}
+    for label, rule in rules.items():
+        for term in [label, *rule.get("aliases", [])]:
+            lookup[term.replace(" ", "")] = resolve(label)
+    return lookup
+
+
 # ==================================================
 # [2] 메뉴명 정규화
 # ==================================================
