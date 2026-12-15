@@ -63,7 +63,11 @@ def test_search_pipeline_returns_recommendation_with_default_review_mode() -> No
     expected = RecommendationOutput(
         place_id="31378303",
         reason="아늑한 분위기에서 데이트하기 좋다는 리뷰가 있어요.",
-        evidence=[EvidenceQuote(review_key="rev_01", quote="분위기 아늑하고 데이트하기 좋아요")],
+        evidence=[
+            EvidenceQuote(
+                review_key="rev_01", quote="분위기 아늑하고 데이트하기 좋아요"
+            )
+        ],
     )
     retriever = _FakeRetriever(hits)
     pipeline = SearchRecommendationPipeline(
@@ -92,7 +96,11 @@ def test_api_v1_search_assembles_visit_date_and_public_response(monkeypatch) -> 
     expected = RecommendationOutput(
         place_id="31378303",
         reason="데이트하기 좋은 분위기라는 리뷰가 있어요.",
-        evidence=[EvidenceQuote(review_key="rev_01", quote="분위기 아늑하고 데이트하기 좋아요")],
+        evidence=[
+            EvidenceQuote(
+                review_key="rev_01", quote="분위기 아늑하고 데이트하기 좋아요"
+            )
+        ],
     )
     fake_pipeline = SimpleNamespace(
         search_and_recommend=lambda q: expected,
@@ -106,7 +114,9 @@ def test_api_v1_search_assembles_visit_date_and_public_response(monkeypatch) -> 
     )
 
     client = TestClient(app)
-    res = client.post("/api/v1/search", json={"query": "2만 원 이하 조용한 초밥집, 데이트용"})
+    res = client.post(
+        "/api/v1/search", json={"query": "2만 원 이하 조용한 초밥집, 데이트용"}
+    )
     assert res.status_code == 200
     body = res.json()
     assert len(body["results"]) == 1
@@ -117,11 +127,45 @@ def test_api_v1_search_assembles_visit_date_and_public_response(monkeypatch) -> 
     assert item["evidence"][0]["visit_date"] == "2026-11-29"
 
 
+def test_api_v1_search_returns_empty_without_500_on_none_or_error(monkeypatch) -> None:
+    # 1) 추천 보류 / 조건 일치 매장 없음 -> 200 OK + {"results": []}
+    empty_pipeline = SimpleNamespace(
+        search_and_recommend=lambda q: None,
+        _connection_factory=None,
+    )
+    monkeypatch.setattr(search_service, "get_default_pipeline", lambda: empty_pipeline)
+    client = TestClient(app)
+    res = client.post(
+        "/api/v1/search", json={"query": "신촌역 1000원 이하 캐비어 오마카세"}
+    )
+    assert res.status_code == 200
+    assert res.json() == {"results": []}
+
+    # 2) LLM/DB 일시 오류 발생 시에도 500 대신 200 OK + {"results": []}
+    def _boom(q: str):
+        raise RuntimeError("temporary llm timeout")
+
+    broken_pipeline = SimpleNamespace(
+        search_and_recommend=_boom,
+        _connection_factory=None,
+    )
+    monkeypatch.setattr(search_service, "get_default_pipeline", lambda: broken_pipeline)
+    res_err = client.post(
+        "/api/v1/search", json={"query": "2만 원 이하 조용한 초밥집, 데이트용"}
+    )
+    assert res_err.status_code == 200
+    assert res_err.json() == {"results": []}
+
+
 def test_search_places_service_attaches_visit_date() -> None:
     expected = RecommendationOutput(
         place_id="31378303",
         reason="데이트하기 좋아요.",
-        evidence=[EvidenceQuote(review_key="rev_01", quote="분위기 아늑하고 데이트하기 좋아요")],
+        evidence=[
+            EvidenceQuote(
+                review_key="rev_01", quote="분위기 아늑하고 데이트하기 좋아요"
+            )
+        ],
     )
     fake_pipeline = SimpleNamespace(
         search_and_recommend=lambda q: expected,
@@ -133,4 +177,22 @@ def test_search_places_service_attaches_visit_date() -> None:
         visit_date_lookup=lambda keys: {"rev_01": "2026-11-29"},
     )
     assert len(resp.results) == 1
-    assert resp.results[0]["evidence"][0]["visit_date"] == "2026-11-29"
+    assert resp.results[0].place_id == "31378303"
+    assert resp.results[0].evidence[0].visit_date == "2026-11-29"
+
+
+def test_openapi_exposes_typed_search_response_models() -> None:
+    schema = app.openapi()
+    components = schema["components"]["schemas"]
+    assert "SearchResultItem" in components
+    assert "SearchEvidenceItem" in components
+    assert set(components["SearchResultItem"]["properties"].keys()) == {
+        "place_id",
+        "reason",
+        "evidence",
+    }
+    assert set(components["SearchEvidenceItem"]["properties"].keys()) == {
+        "review_key",
+        "quote",
+        "visit_date",
+    }

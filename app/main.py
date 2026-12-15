@@ -8,6 +8,8 @@
 담당: API·UI
 """
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Response
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -16,10 +18,18 @@ from app.api import monthly_review_spikes, places, search
 from data.sql.db import get_engine
 from app.db.sentiment_repository import get_place_sentiment
 from app.services.hf_sentiment_service import aggregate_place
+from app.services.search_service import preload_default_pipeline
 from app.schemas.sentiment import PlaceSentimentSummary
 from fastapi.staticfiles import StaticFiles
 
-app = FastAPI(title="신촌 한 끼 API")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    preload_default_pipeline()
+    yield
+
+
+app = FastAPI(title="신촌 한 끼 API", lifespan=lifespan)
 
 app.include_router(search.router)
 app.include_router(places.router)
