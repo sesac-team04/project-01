@@ -73,7 +73,7 @@ function renderStore(d, insights) {
   }
   $("reviewCount").textContent = formatReviewCount(d.review_count);
   $("mapLink").href = `https://map.naver.com/p/entry/place/${encodeURIComponent(d.place.place_id)}`;
-  const mention = insights && insights.mention;
+  const mention = insights?.mention?.review_count > 0 ? insights.mention : null;
   $("focusStat").hidden = !mention;
   if (mention) {
     $("focusLabel").textContent = `"${mention.keyword}" 언급`;
