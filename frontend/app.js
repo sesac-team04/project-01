@@ -99,7 +99,8 @@ function renderCloud(words) {
   box.innerHTML = shuffled.map((w) => {
     const size = 13 + Math.sqrt(w.mention_count / max) * 23;
     const negShare = w.negative_count / w.mention_count;
-    const color = negShare >= 0.5 ? "#b5452e" : negShare >= 0.2 ? "#a4581f" : "#2f7054";
+    const enoughNeg = w.negative_count >= 3; // 불만이 1~2건뿐이면 색을 바꾸지 않는다
+    const color = enoughNeg && negShare >= 0.5 ? "#b5452e" : enoughNeg && negShare >= 0.3 ? "#a4581f" : "#2f7054";
     return `<button type="button" data-w="${esc(w.word)}" style="font-size:${size.toFixed(0)}px;color:${color}">${esc(w.word)}</button>`;
   }).join("");
   $("cloudPick").textContent = "단어를 누르면 칭찬·불만 건수를 보여줘요.";
