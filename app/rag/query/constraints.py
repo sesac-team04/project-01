@@ -324,6 +324,10 @@ def _mvp_price_targets(
     if subject and subject["subject"] not in _MVP_GENERAL_PRICE_SUBJECTS:
         subject_name = subject["subject"]
 
+        # 메뉴 목록이 없는 단독 파싱에서는 서로 다른 명시적 주어의 가격을 합치지 않는다.
+        if not mentions:
+            return frozenset({subject_name})
+
         # 실제 인식된 메뉴에 해당하는 경우에만 특정 메뉴 가격으로 처리
         matched_names = {
             name
