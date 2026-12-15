@@ -61,6 +61,9 @@ h1, h2, h3, p { margin: 0; }
 .stat span { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
 .stat em { font-style: normal; }
 .stat strong { display: block; font-size: 22px; letter-spacing: -0.04em; margin-top: 2px; }
+.map-link { text-decoration: none; color: inherit; cursor: pointer; transition: background .15s; }
+.map-link strong { font-size: 17px; color: var(--green); }
+.map-link:hover { background: var(--green-soft); }
 
 /* 3열 × 2행: 같은 행의 카드는 높이가 같다 */
 .board { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; }
@@ -139,11 +142,11 @@ blockquote { margin: 0; padding: 4px 0 4px 14px; border-left: 3px solid var(--wa
 .pill-gray { background: #eef1ee; color: var(--muted); }
 
 /* 근거 배지와 팝업 */
-cite { font-style: normal; font-size: 10.5px; font-weight: 700; color: var(--green); background: var(--green-soft); border-radius: 4px; padding: 1px 5px; margin-left: 3px; cursor: pointer; white-space: nowrap; vertical-align: 1px; }
-cite:hover { background: #cfe5bf; }
+cite { font-style: normal; font-size: 10.5px; font-weight: 700; color: var(--green); background: var(--green-soft); border-radius: 4px; padding: 1px 5px; margin-left: 3px; white-space: nowrap; vertical-align: 1px; }
+cite[data-r] { cursor: pointer; }
+cite[data-r]:hover { background: #cfe5bf; }
 .pop { position: fixed; z-index: 10; max-width: 380px; background: #fff; border: 1px solid #d4ddd2; border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.65; box-shadow: 0 12px 32px rgba(20, 47, 39, .16); display: none; }
 .pop .d { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
-.pop mark { background: #fff0a8; padding: 0 1px; }
 
 svg text { font: 10px Pretendard, system-ui, sans-serif; fill: var(--muted); }
 

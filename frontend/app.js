@@ -28,19 +28,16 @@ const search = (query) => api("/api/v1/search", { query });
 /* ---------------- 근거 배지와 팝업: 화면에 받은 리뷰만 띄운다 */
 let R = {}; // review_key → { text, date }
 const shortDate = (d) => (d ? `’${d.slice(2, 4)}.${d.slice(5, 7)}` : "리뷰");
-function cite(key, quote = "") {
+function cite(key) {
   const r = R[key];
   if (!r) return "";
-  return `<cite data-r="${esc(key)}" data-q="${esc(quote)}">${shortDate(r.date)}</cite>`;
+  return `<cite data-r="${esc(key)}">${shortDate(r.date)}</cite>`;
 }
 const pop = $("pop");
 function showPop(el) {
   const r = R[el.dataset.r];
   if (!r) return;
-  let text = esc(r.text);
-  const q = el.dataset.q;
-  if (q && r.text.includes(q)) text = text.replace(esc(q), `<mark>${esc(q)}</mark>`);
-  pop.innerHTML = `<div class="d">리뷰 · ${r.date ?? "날짜 없음"} 방문</div>${text}`;
+  pop.innerHTML = `<div class="d">리뷰 · ${r.date ?? "날짜 없음"} 방문</div>${esc(r.text)}`;
   pop.style.display = "block";
   const b = el.getBoundingClientRect();
   let top = b.bottom + 8;
@@ -68,7 +65,7 @@ function renderStore(d, insights) {
     $("oneLiner").innerHTML = esc(d.one_liner.text) + " " + d.one_liner.evidence_review_keys.map((k) => cite(k)).join("");
   }
   $("reviewCount").textContent = d.review_count == null ? "-" : `${d.review_count.toLocaleString()}개`;
-  $("photoRatio").textContent = d.photo_ratio == null ? "-" : pct(d.photo_ratio);
+  $("mapLink").href = `https://map.naver.com/p/entry/place/${encodeURIComponent(d.place.place_id)}`;
   const mention = insights && insights.mention;
   $("focusStat").hidden = !mention;
   if (mention) {
@@ -86,7 +83,7 @@ function renderReason(result) {
   }
   $("reason").textContent = result.reason;
   $("evidence").innerHTML = result.evidence.map((e) =>
-    `<li>“${esc(e.quote)}” ${cite(e.review_key, e.quote)}</li>`).join("");
+    `<li>“${esc(e.quote)}” <cite>${shortDate(R[e.review_key]?.date ?? e.visit_date)}</cite></li>`).join("");
 }
 
 /* ---------------- 워드클라우드: 크기는 언급 수, 색은 불만 비율 */
@@ -138,11 +135,13 @@ function renderSentiment(s) {
 }
 
 /* ---------------- 리뷰 믿어도 될까? (사진 비율 + 날짜 몰림) */
-function renderTrust(photoRatio, spikes) {
+function renderTrust(photoRatio, spikes, reviewCount) {
   const status = $("trustStatus");
   const svg = $("monthChart");
   svg.innerHTML = "";
-  if (!spikes) {
+  const hasMonthlyData = Boolean(spikes?.monthly_data?.length);
+  $("reviewLimitNote").hidden = !(reviewCount >= 500 && hasMonthlyData);
+  if (!hasMonthlyData) {
     status.className = "pill pill-gray";
     status.textContent = "날짜 자료 없음";
     $("signals").innerHTML = signal("사진 리뷰", photoRatio == null ? "-" : pct(photoRatio), "전체 리뷰 중 사진이 있는 리뷰", false);
@@ -212,7 +211,7 @@ async function openPlace(placeId, query, searchResult) {
   renderReason(searchResult);
   renderCloud(dashboard.word_cloud);
   renderSentiment(dashboard.sentiment);
-  renderTrust(dashboard.photo_ratio, spikes?.restaurants?.[0]);
+  renderTrust(dashboard.photo_ratio, spikes?.restaurants?.[0], dashboard.review_count);
   renderReviews(dashboard.reviews);
   setStatus("");
   $("page").hidden = false;

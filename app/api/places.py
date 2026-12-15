@@ -19,11 +19,9 @@ PLACE_QUERY = text("""
                           r.place_name AS name,
                           r.category_name AS category,
                           r.one_liner,
-                          stats.total_review_count AS review_count,
-                          CAST(stats.photo_review_rate AS double precision) / 100 AS photo_ratio
+                          r.collected_review_count AS review_count,
+                          CAST(r.photo_review_rate AS double precision) / 100 AS photo_ratio
                    FROM naver.restaurants AS r
-                            LEFT JOIN naver.photo_review_rates AS stats
-                                      ON stats.place_id = r.place_id
                    WHERE r.place_id = :place_id
                    """)
 
