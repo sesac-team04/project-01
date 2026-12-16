@@ -13,6 +13,7 @@ from app.rag.recommender import (
     PlaceMenuItem,
     build_parent_document_evidences,
     format_context_for_llm,
+    format_review_count_label,
     is_quote_in_review,
     validate_and_ground_recommendation,
 )
@@ -46,7 +47,7 @@ def _sample_evidences() -> list[ParentDocumentEvidence]:
     return build_parent_document_evidences(hits, parents, max_review_chars=200)
 
 
-def test_build_parent_document_evidences_and_format_with_menus() -> None:
+def test_build_parent_document_evidences_and_format_with_menus_and_review_counts() -> None:
     evidences = _sample_evidences()
     menus = {
         "2028922353": [
@@ -54,10 +55,17 @@ def test_build_parent_document_evidences_and_format_with_menus() -> None:
             PlaceMenuItem(menu_name="연어초밥", price=19000, price_raw="19,000원"),
         ]
     }
+    review_counts = {"2028922353": 342, "1433153629": 500}
     assert len(evidences) == 2
     assert "차완무시랑 우동" in evidences[0].parent_review_text
-    rendered = format_context_for_llm(evidences, menus_by_place=menus)
-    assert "[후보 매장 메뉴·가격]" in rendered
+    assert format_review_count_label(342) == "342개"
+    assert format_review_count_label(500) == "500개 이상"
+    rendered = format_context_for_llm(
+        evidences, menus_by_place=menus, review_counts_by_place=review_counts
+    )
+    assert "[후보 매장 정보]" in rendered
+    assert "리뷰 수: 342개" in rendered
+    assert "리뷰 수: 500개 이상" in rendered
     assert "모둠초밥 17,000원" in rendered
     assert "place_id=2028922353" in rendered
     assert "review_key=rev_a" in rendered
@@ -175,6 +183,7 @@ def test_llm_recommender_calls_structured_parse_and_handles_empty() -> None:
         "신촌역 근처 2만 원 이하 조용한 초밥집, 데이트용",
         evidences,
         menus_by_place=menus,
+        review_counts_by_place={"2028922353": 500},
     )
 
     assert result is not None
@@ -182,5 +191,6 @@ def test_llm_recommender_calls_structured_parse_and_handles_empty() -> None:
     assert len(result.evidence) == 1
     assert result.evidence[0].review_key == "rev_a"
     assert "모둠초밥 17,000원" in fake_completions.called_kwargs["messages"][1]["content"]
+    assert "리뷰 수: 500개 이상" in fake_completions.called_kwargs["messages"][1]["content"]
     assert fake_completions.called_kwargs["model"] == "gpt-4o-mini"
     assert fake_completions.called_kwargs["response_format"] is LLMRecommendationDecision

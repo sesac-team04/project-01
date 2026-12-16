@@ -1,7 +1,7 @@
 """E2E 추천 파이프라인 실행 스크립트 (docs/api-spec.md 4단계 규격).
 
 전처리(MvpQueryInterpreter)
- -> 듀얼 Retriever(DualPgVectorRetriever: review / sentence)
+ -> 듀얼 Retriever(DualPgVectorRetriever: 리뷰 단위 naver.review_embeddings)
  -> 부모 리뷰 원문 + 후보 매장 메뉴·가격 보강(Parent Document + naver.menus)
  -> LLM 최종 추천(LLMRestaurantRecommender: place_id, reason, evidence[{review_key, quote}] 또는 null)
 """
@@ -27,6 +27,7 @@ from app.rag.recommender import (
     build_parent_document_evidences,
     fetch_parent_review_texts,
     fetch_place_menus,
+    fetch_place_review_counts,
 )
 from data.sql.db import get_engine
 
@@ -44,7 +45,6 @@ def _load_menu_names(engine) -> list[str]:
 def main() -> None:
     parser = argparse.ArgumentParser(description="E2E 음식점 추천 실행")
     parser.add_argument("--query", type=str, default=DEFAULT_QUERY)
-    parser.add_argument("--mode", type=str, choices=("review", "sentence"), default="sentence")
     parser.add_argument("--primary-top-k", type=int, default=5)
     parser.add_argument("--purpose-top-k", type=int, default=3)
     parser.add_argument("--max-per-restaurant", type=int, default=2)
@@ -62,19 +62,22 @@ def main() -> None:
     retriever = DualPgVectorRetriever(connection_factory=engine.raw_connection)
     retrieval = retriever.retrieve(
         interpreted,
-        mode=args.mode,
         primary_top_k=args.primary_top_k,
         purpose_top_k=args.purpose_top_k,
         max_total=args.primary_top_k + args.purpose_top_k,
         max_per_restaurant=args.max_per_restaurant,
     )
 
-    # 3. Parent Document: naver.reviews 원문 + naver.menus 메뉴·가격 보강
+    # 3. Parent Document: naver.reviews 원문 + naver.menus 메뉴·가격 + 리뷰 수 보강
     parent_texts = fetch_parent_review_texts(
         engine.raw_connection,
         [hit.review_id for hit in retrieval.merged_hits],
     )
     menus_by_place = fetch_place_menus(
+        engine.raw_connection,
+        [hit.restaurant_id for hit in retrieval.merged_hits],
+    )
+    review_counts_by_place = fetch_place_review_counts(
         engine.raw_connection,
         [hit.restaurant_id for hit in retrieval.merged_hits],
     )
@@ -86,11 +89,11 @@ def main() -> None:
         interpreted["raw_query"],
         evidences,
         menus_by_place=menus_by_place,
+        review_counts_by_place=review_counts_by_place,
     )
 
     print(
-        f"=== RETRIEVED CANDIDATES (MODE={args.mode.upper()}, "
-        f"PARENT DOCUMENT, N={len(evidences)}) ==="
+        f"=== RETRIEVED CANDIDATES (PARENT DOCUMENT, N={len(evidences)}) ==="
     )
     for idx, ev in enumerate(evidences, start=1):
         print(

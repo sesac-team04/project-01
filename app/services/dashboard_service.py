@@ -1,33 +1,27 @@
-"""대시보드 데이터 조립.
+"""대시보드 응답 조립.
 
-- 매장 리뷰를 DB에서 읽고, 분석 함수로 골라 응답 모양으로 만든다.
+- 카드별 계산은 services/dashboard/에 있고, 여기서는 불러서 하나로 묶기만 한다.
 
 담당: API·UI
 """
 
-import pandas as pd
-from sqlalchemy import text
+from app.schemas.dashboard import DashboardResponse
+from app.services.dashboard.keywords import build_sentiment, build_word_cloud, load_keyword_counts
+from app.services.dashboard.reviews import load_display_reviews
 
-from app.analysis.review_diversity import select_diverse_reviews
-from app.schemas.api import Review
-from data.sql.db import get_engine
+def build_dashboard(place: dict) -> DashboardResponse:
+    place_id = place["place_id"]                # places.py가 넘겨준 매장 정보에서 ID 꺼내기
+    one_liner = place.pop("one_liner")
+    review_count = place.pop("review_count", None)
+    photo_ratio = place.pop("photo_ratio", None)
+    keywords = load_keyword_counts(place_id)    # 키워드 집계는 한 번만 조회해서
 
-REVIEWS_QUERY = text("""
-                     SELECT review_key, review_text, visit_date
-                     FROM naver.reviews
-                     WHERE place_id = :place_id
-                     """)
-
-def load_display_reviews(place_id: str, limit: int=20) -> list[Review]:
-    with get_engine().connect() as connection:
-        rows = connection.execute(REVIEWS_QUERY, {"place_id": place_id}).mappings().all()
-    frame = pd.DataFrame([dict(row) for row in rows], columns=["review_key", "review_text", "visit_date"])
-    selected = select_diverse_reviews(frame, limit=limit)
-    return [
-        Review(
-            review_key=row.review_key,
-            text=row.review_text,
-            visit_date=None if pd.isna(row.visit_date) else row.visit_date
-        )
-        for row in selected.itertuples(index=False)
-    ]
+    return DashboardResponse(
+        place=place,
+        one_liner=one_liner,
+        review_count=review_count,
+        photo_ratio=photo_ratio,
+        reviews=load_display_reviews(place_id),          # 카드 1: 리뷰 20건
+        word_cloud=build_word_cloud(keywords),              # 카드 2: 워드클라우드 (집계 재사용)
+        sentiment=build_sentiment(place_id, keywords),      # 카드 3: 감성 (집계 재사용)
+    )

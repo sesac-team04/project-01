@@ -36,6 +36,41 @@ class MvpQueryTests(unittest.TestCase):
             },
         )
 
+    def test_price_applies_to_named_menu_and_preserves_purpose(self):
+        query = "데이트할 때 연어초밥은 12,400원을 넘지 않는 곳"
+        result = self.interpreter.interpret_query(query)
+        self.assertEqual(result["filters"], {
+            "menus": ["연어초밥"], "price_min": None, "price_max": 12400,
+        })
+        self.assertEqual(result["purpose"], _DATE)
+        self.assertEqual(result["raw_query"], query)
+        self.assertEqual(result["semantic_query"], query)
+
+    def test_menu_specific_prices_require_the_same_bounds_for_all_options(self):
+        for query, expected in (
+            ("연어초밥은 7800원 이내, 시오라멘은 9000원 이내", None),
+            ("연어초밥은 7800원 이내, 시오라멘은 7800원 이내", 7800),
+            ("연어초밥은 7800원 이내 또는 시오라멘", None),
+            ("연어초밥은 7800원 이내 또는 시오라멘은 7800원 이내", 7800),
+            ("연어초밥은 7800원 이내 또는 시오라멘은 9100원 이내", None),
+            ("연어초밥이나 시오라멘은 7600원 이내", 7600),
+            ("7600원 이내인 연어초밥이나 시오라멘", 7600),
+            ("6800원 이하인 연어초밥, 8900원 이하인 시오라멘", None),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(self.interpreter.interpret_query(query)["filters"], {
+                    "menus": ["연어초밥", "시오라멘"], "price_min": None, "price_max": expected,
+                })
+
+    def test_mixed_fee_and_named_menu_starting_price(self):
+        query = "주차 요금 3,500원 이하, 데이트는 아니고 혼자 먹으려는 시오라멘은 칠천오백 원부터"
+        self.assertEqual(self.interpreter.interpret_query(query), {
+            "raw_query": query,
+            "filters": {"menus": ["시오라멘"], "price_min": 7500, "price_max": None},
+            "purpose": {"혼밥": ["혼밥", "혼자 먹", "혼자 식사"]},
+            "semantic_query": query,
+        })
+
     def test_no_menu_condition(self):
         result = self.interpreter.interpret_query("1만원 이상 데이트할 곳")
         self.assertEqual(result["filters"], {"menus": [], "price_max": None, "price_min": 10000})
@@ -157,3 +192,53 @@ class MvpQueryTests(unittest.TestCase):
             self.interpreter.interpret_query("  \t ")
         with self.assertRaises(TypeError):
             self.interpreter.interpret_query(None)
+
+
+class MvpMenuIntentTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.interpreter = MvpQueryInterpreter((
+            "맥주", "카스무알콜", "무알콜 칵테일", "콜라", "새우튀김", "국밥",
+            "아메리카노", "디카페인 아메리카노", "연어초밥", "광어초밥",
+            "크림파스타", "비건 파스타",
+        ))
+
+    def test_spelling_and_spacing_keep_the_specific_group(self):
+        for phrase in ("무알콜맥주", "무알콜 맥주", "논알콜 맥주", "무알코올 맥주"):
+            with self.subTest(phrase=phrase):
+                result = self.interpreter.interpret_query(f"{phrase}는 7천 원 이하")
+                self.assertEqual(result["filters"], {
+                    "menus": ["카스무알콜"], "price_min": None, "price_max": 7000,
+                })
+
+    def test_explicit_modifiers_do_not_fall_back_to_generic_menus(self):
+        for query, expected in (
+            ("디카페인 아메리카노", ["디카페인 아메리카노"]),
+            ("비건 파스타", ["비건 파스타"]),
+            ("저당 콜라", []),
+            ("연어 초밥집", ["연어초밥"]),
+            ("연어 초밥집에서", ["연어초밥"]),
+            ("초밥", ["연어초밥", "광어초밥"]),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(self.interpreter.interpret_query(query)["filters"]["menus"], expected)
+
+    def test_general_drink_request_and_disliked_food(self):
+        query = "점심인데 튀김류는 부담스럽고, 무알콜 한 잔 하고 싶은데"
+        result = self.interpreter.interpret_query(query)
+        self.assertEqual(result["filters"]["menus"], ["카스무알콜", "무알콜 칵테일"])
+        self.assertEqual(list(result["purpose"]), ["점심 식사"])
+        self.assertEqual(result["raw_query"], query)
+        self.assertEqual(result["semantic_query"], query)
+        self.assertEqual(MvpQueryInterpreter(["맥주"]).interpret_query("무알콜 맥주")["filters"]["menus"], [])
+
+    def test_avoidance_is_local_and_does_not_invert_double_negation(self):
+        for phrase in ("튀김 없는", "튀김 안 파는", "튀김을 판매하지 않는", "튀김은 부담스러워서", "튀김은 먹기 싫고"):
+            with self.subTest(phrase=phrase):
+                result = self.interpreter.interpret_query(f"{phrase} 국밥 9천 원 이하")
+                self.assertEqual(result["filters"], {
+                    "menus": ["국밥"], "price_min": None, "price_max": 9000,
+                })
+        for query in ("튀김이 부담스럽지 않아", "튀김이 없으면 안 돼", "튀김 먹고 싶어"):
+            with self.subTest(query=query):
+                self.assertEqual(self.interpreter.interpret_query(query)["filters"]["menus"], ["새우튀김"])

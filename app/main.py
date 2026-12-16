@@ -7,28 +7,55 @@
 
 담당: API·UI
 """
+"""FastAPI 앱 진입점."""
+
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Response
-from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from fastapi.concurrency import run_in_threadpool
+from fastapi.staticfiles import StaticFiles
 
-from app.api import places, search
-from data.sql.db import get_engine
-from app.db.sentiment_repository import get_place_sentiment
-from app.services.hf_sentiment_service import aggregate_place
-from app.schemas.sentiment import PlaceSentimentSummary
+from app.api import monthly_review_spikes, places, search
+from app.core.preflight import check_readiness
 
-app = FastAPI(title="신촌 한 끼 API")
 
+# 서버 시작 시 헬스체크 및 검색 파이프라인 초기화
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    checks = await run_in_threadpool(check_readiness)
+
+    for name, ready in checks.items():
+        print(f"[Health Check] {name}: {ready}")
+
+    yield
+
+
+app = FastAPI(title="신촌 한 끼 API", lifespan=lifespan)
+
+
+# 라우터 등록
 app.include_router(search.router)
 app.include_router(places.router)
+app.include_router(monthly_review_spikes.router)
 
+
+# 헬스체크 API
 @app.get("/health")
 def health(response: Response):
-    try:
-        with get_engine().connect() as connection:
-            connection.execute(text("SELECT 1")).scalar_one()
-    except (SQLAlchemyError, RuntimeError, ValueError):
+    checks = check_readiness()
+
+    if not all(checks.values()):
         response.status_code = 503
-        return {"status": "not_ready", "checks": {"database": False}}
-    return {"status": "ready", "checks": {"database": True}}
+        return {
+            "status": "not_ready",
+            "checks": checks,
+        }
+
+    return {
+        "status": "ready",
+        "checks": checks,
+    }
+
+
+# 프론트엔드 연결
+app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")
