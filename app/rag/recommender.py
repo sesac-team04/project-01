@@ -2,7 +2,7 @@
 
 docs/api-spec.md "검색 내부 흐름 4단계" 규격을 따릅니다:
 - 검색된 후보 리뷰(최대 8건)와 후보 매장의 메뉴·가격(naver.menus)을 LLM에 함께 전달합니다.
-- 모델명은 환경변수(LLM_MODEL -> OPENAI_MODEL -> gpt-4o-mini)에서 읽습니다.
+- 모델명은 환경변수(LLM_MODEL -> OPENAI_MODEL)에서 읽습니다.
 - 출력 형식: {"place_id": str, "reason": str, "evidence": [{"review_key": str, "quote": str}]}
 - 근거가 부족하거나, 환각(후보에 없는 ID / 원문에 없는 quote)이 걸려 유효 근거가 0건이면 None(null)을 반환합니다.
 """
@@ -16,8 +16,6 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from app.rag.dual_retriever import RetrievedEvidence
-
-DEFAULT_LLM_MODEL = "gpt-4o-mini"
 
 #시스템 프롬프트
 SYSTEM_PROMPT = """당신은 신촌·홍대 지역 음식점 추천 전문가입니다.
@@ -357,11 +355,12 @@ class LLMRestaurantRecommender:
         client: Any | None = None,
     ) -> None:
         self.model_name = (
-            model_name
-            or os.getenv("LLM_MODEL")
-            or os.getenv("OPENAI_MODEL")
-            or DEFAULT_LLM_MODEL
+            (model_name or "").strip()
+            or os.getenv("LLM_MODEL", "").strip()
+            or os.getenv("OPENAI_MODEL", "").strip()
         )
+        if not self.model_name:
+            raise RuntimeError("LLM_MODEL 또는 OPENAI_MODEL 환경변수를 설정해 주세요.")
         self._api_key = api_key
         self._timeout = timeout_seconds or float(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
         self._client = client

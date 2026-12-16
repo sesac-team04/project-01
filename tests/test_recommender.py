@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from app.rag.dual_retriever import RetrievedEvidence
 from app.rag.recommender import (
     EvidenceQuote,
@@ -143,6 +145,22 @@ def test_validate_and_ground_returns_none_when_declined_or_ungrounded() -> None:
     assert validate_and_ground_recommendation(bad_quote, evidences) is None
 
 
+def test_recommender_model_priority(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_MODEL", " preferred-model ")
+    monkeypatch.setenv("OPENAI_MODEL", "alternate-model")
+    assert LLMRestaurantRecommender("explicit-model").model_name == "explicit-model"
+    assert LLMRestaurantRecommender().model_name == "preferred-model"
+    monkeypatch.setenv("LLM_MODEL", "  ")
+    assert LLMRestaurantRecommender().model_name == "alternate-model"
+
+
+def test_recommender_requires_model(monkeypatch) -> None:
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    with pytest.raises(RuntimeError, match="LLM_MODEL.*OPENAI_MODEL"):
+        LLMRestaurantRecommender()
+
+
 def test_llm_recommender_calls_structured_parse_and_handles_empty() -> None:
     evidences = _sample_evidences()
     menus = {"2028922353": [PlaceMenuItem(menu_name="모둠초밥", price=17000)]}
@@ -173,7 +191,7 @@ def test_llm_recommender_calls_structured_parse_and_handles_empty() -> None:
         beta=SimpleNamespace(chat=SimpleNamespace(completions=fake_completions))
     )
 
-    recommender = LLMRestaurantRecommender(model_name="gpt-4o-mini", client=fake_client)
+    recommender = LLMRestaurantRecommender(model_name="test-model", client=fake_client)
 
     # 후보가 비어 있으면 API 호출 없이 None 반환
     assert recommender.recommend("아무 질문", []) is None
@@ -192,5 +210,5 @@ def test_llm_recommender_calls_structured_parse_and_handles_empty() -> None:
     assert result.evidence[0].review_key == "rev_a"
     assert "모둠초밥 17,000원" in fake_completions.called_kwargs["messages"][1]["content"]
     assert "리뷰 수: 500개 이상" in fake_completions.called_kwargs["messages"][1]["content"]
-    assert fake_completions.called_kwargs["model"] == "gpt-4o-mini"
+    assert fake_completions.called_kwargs["model"] == "test-model"
     assert fake_completions.called_kwargs["response_format"] is LLMRecommendationDecision
