@@ -1,0 +1,5 @@
+data/csv/
+tests/
+docs/
+outputs/
+.venv/
