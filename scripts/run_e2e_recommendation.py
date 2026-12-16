@@ -83,7 +83,7 @@ def main() -> None:
     )
     evidences = build_parent_document_evidences(retrieval.merged_hits, parent_texts)
 
-    # 4. LLM 최종 추천 (gpt-4o-mini Structured Output -> place_id, reason, evidence 또는 None)
+    # 4. LLM 최종 추천 (Structured Output -> place_id, reason, evidence 또는 None)
     recommender = LLMRestaurantRecommender()
     recommendation = recommender.recommend(
         interpreted["raw_query"],

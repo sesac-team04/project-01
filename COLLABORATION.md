@@ -66,7 +66,7 @@ Copy-Item .env.example .env
 ### 2.2 OpenAI 허용 모델 및 호출 상한
 팀원 4명이 공용 OpenAI API 키를 함께 사용하므로 비용 폭증을 막기 위해 아래 규칙을 지킵니다.
 
-- **채팅 / 추론(LLM)**: `gpt-4o-mini` (`.env`의 `LLM_MODEL`, `OPENAI_MODEL`)
+- **채팅 / 추론(LLM)**: 팀에서 합의한 모델을 `LLM_MODEL` 또는 `OPENAI_MODEL`에 지정합니다. 두 값이 모두 있으면 `LLM_MODEL`을 우선합니다.
 - **임베딩(Embedding)**: `text-embedding-3-small` (`OPENAI_EMBEDDING_MODEL`) 또는 로컬 `intfloat/multilingual-e5-small`
 - **리랭커(Reranker)**: 로컬 `BAAI/bge-reranker-v2-m3`
 - **고비용 모델 제한**: `gpt-4o`, `o1`, `o3` 등은 팀 전원 합의 없이 코드에 하드코딩하거나 `.env`를 변경하지 않습니다.
