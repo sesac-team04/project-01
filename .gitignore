@@ -24,6 +24,9 @@ outputs/*
 !outputs/README.md
 *.log
 
+# Crawled review text (local only, not published)
+data/csv/reviews_part_*.csv
+
 # IDE & OS files
 .vscode/
 .idea/
